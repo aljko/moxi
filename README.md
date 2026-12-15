@@ -1,0 +1,227 @@
+# Moxi — decks Commander constructibles avec ma collection
+
+Moxi compare ta collection Magic (export **ManaBox**) aux decks types des commandants
+populaires sur **EDHREC**, et répond à : *quels decks je peux monter avec ce que j'ai,
+et combien coûte ce qui manque ?*
+
+- `moxi.py` — l'outil en ligne de commande (collecte, recalcul, lecture, serveur web)
+- `index.html` — l'app web qui lit les données
+- Python 3 uniquement, aucune dépendance à installer
+
+## Démarrage rapide
+
+```bash
+# 1. Exporter la collection depuis ManaBox en CSV → whiteBox.csv (à la racine)
+# 2. (facultatif) Exporter ses decks montés depuis ManaBox → dossier decks/
+# 3. Récupérer les données des 300 commandants les plus joués
+python3 moxi.py collect --top 300
+# 4. Ouvrir l'app web
+python3 moxi.py serve            # → http://127.0.0.1:8765
+```
+
+## Fichiers
+
+| Chemin | Rôle |
+|---|---|
+| `whiteBox.csv` | collection, export CSV ManaBox (colonnes `Name`, `Quantity`, `Scryfall ID`…) |
+| `decks/*.csv`, `decks/*.txt` | decks déjà montés (exports ManaBox). Nom du fichier = nom du deck |
+| `tags.json` | mes étiquettes (favori, à tester, monté, rejeté) — **à garder**, ce n'est pas régénérable |
+| `data/index.json` | résumé de tous les commandants analysés (lu par l'app) |
+| `data/commanders/<slug>.json` | détail carte par carte d'un commandant |
+| `cache/edhrec/` | pages EDHREC brutes (valables 7 jours) |
+| `cache/scryfall.json` | prix et Game Changers par carte (valables 7 jours) |
+
+`data/` et `cache/` sont régénérables : on peut les supprimer sans risque (pas `tags.json`).
+
+## Commandes
+
+Options globales (à placer **avant** la commande) :
+
+| Option | Effet |
+|---|---|
+| `--collection FICHIER` | autre export de collection (défaut `whiteBox.csv`) |
+| `--decks-dir DOSSIER` | dossier des decks montés (défaut `decks/`) |
+| `--deck FICHIER` | ajouter un deck monté hors du dossier (répétable) |
+| `--max-age JOURS` | durée des caches (défaut 7) |
+| `--refresh` | retélécharger EDHREC même si le cache est valide |
+| `--core 0.30` | seuil d'utilisation qui définit le « cœur » d'un deck (défaut 30 %) |
+
+### `collect` — télécharger et enregistrer
+
+```bash
+python3 moxi.py collect --top 100     # les 100 commandants les plus joués (défaut)
+python3 moxi.py collect --top 300     # au-delà de 100, ajoute les pages par couleur d'EDHREC
+python3 moxi.py collect --owned       # + tous les commandants possibles de MA collection
+python3 moxi.py collect --colors RW   # + les 100 commandants EDHREC de ces couleurs exactes (répétable)
+python3 moxi.py collect --theme food  # + les commandants d'un thème EDHREC (répétable)
+python3 moxi.py collect --theme food/boros   # thème restreint à une guilde / un clan
+python3 moxi.py collect --force       # tout recalculer
+```
+
+Les commandants peu populaires mais adaptés à ta collection ne sont pas dans le top :
+`--owned`, `--colors` et `--theme` servent à les trouver (Ragost n'est que 85ᵉ).
+Les thèmes sont ceux d'EDHREC (`food`, `equipment`, `tokens`, `lifegain`, `artifacts`, `the-ring`…),
+visibles sur la page d'un commandant dans l'app.
+
+À chaque lancement, `collect` :
+- traite les nouveaux commandants **dans l'ordre de popularité** et enregistre chacun dès qu'il est
+  fini : on peut interrompre (Ctrl+C) et relancer, ça reprend où ça s'était arrêté ;
+- **rafraîchit** automatiquement les commandants déjà enregistrés dont les données ont plus de
+  7 jours (`--max-age`), y compris ceux venus de `--owned`, `--theme`… ;
+- **met à jour les rangs** de tout le monde ; un commandant sorti du classement passe à « – » ;
+- ne relance pas inutilement EDHREC pour un commandant sans page (mémorisé dans le cache).
+
+Un **verrou** empêche deux commandes d'écrire les données en même temps (`collect`, `rescore`,
+`deck`) : la seconde s'arrête avec un message.
+Une barre de progression indique l'avancement, le temps restant estimé et le commandant en cours.
+Avec `-v` / `--verbose`, le résultat de chaque commandant s'affiche en plus au-dessus de la barre
+(couverture, possédées, bracket, coût).
+
+### `rescore` — après une mise à jour de la collection ou des decks
+
+```bash
+python3 moxi.py rescore               # hors ligne, quelques secondes
+python3 moxi.py rescore --prices      # idem + rafraîchit les prix périmés
+```
+
+### `rank` — classement dans le terminal
+
+```bash
+python3 moxi.py rank                                   # par note « constructible » (défaut)
+python3 moxi.py rank --weights 70,20,10,0              # mes propres poids : couverture,coût,bracket,salt
+python3 moxi.py rank --cost-ref 150                    # 150 € = note « coût » nulle (défaut 300)
+python3 moxi.py rank --min-decks 200                   # ignorer les commandants trop peu joués
+python3 moxi.py rank --reliability 0                   # sans pénalité « peu de decks » (1 = maximale)
+python3 moxi.py rank --tag favori                      # seulement mes favoris
+python3 moxi.py rank --show-rejected                   # les « rejeté » sont masqués par défaut
+python3 moxi.py rank --colors RW                       # identité exacte (W U B R G, ou C)
+python3 moxi.py rank --not-owned --not-built           # commandants que je n'ai pas / pas encore montés
+python3 moxi.py rank --max-bracket 3 --max-cost 100    # casual et pas cher
+python3 moxi.py rank --sort coverage_pct               # aussi : total_cost_eur, coverage_free_pct, owned, core_owned, salt, rank…
+python3 moxi.py rank --skip "Jodah, the Unifier"
+```
+
+### `deck` — détail d'un commandant
+
+```bash
+python3 moxi.py deck ragost                     # nom partiel accepté s'il est déjà dans les données
+python3 moxi.py deck "Ragost, Deft Gastronaut"  # nom complet : calculé et ajouté aux données s'il est absent
+python3 moxi.py deck ragost --missing-threshold 40   # manquantes jouées dans ≥ 40 % des decks
+python3 moxi.py deck ragost --export ragost.txt      # mes cartes, au format liste (à importer dans ManaBox/Moxfield)
+python3 moxi.py deck ragost --update                 # forcer le recalcul
+```
+
+### `tag` — mes étiquettes
+
+```bash
+python3 moxi.py tag "Toxrill, the Corrosive" rejete    # nom complet, ou partiel s'il est déjà dans les données
+python3 moxi.py tag ragost favori a-tester             # plusieurs à la fois
+python3 moxi.py tag ragost a-tester --remove
+python3 moxi.py tag ragost --clear
+python3 moxi.py tag                                    # liste tout
+```
+
+Étiquettes : `favori`, `a-tester`, `monte`, `rejete`. Elles sont dans `tags.json`, partagé avec
+l'app web (qui peut aussi les modifier). `rejete` masque le commandant partout par défaut ;
+`monte` est masqué avec « masquer mes decks montés » / `--not-built`.
+
+### `serve` — l'app web
+
+```bash
+python3 moxi.py serve [--port 8765] [--no-open]
+```
+
+L'app lit `data/` via `fetch`, il faut donc passer par ce serveur (ouvrir `index.html`
+directement depuis le disque ne marche pas). Le serveur enregistre aussi les étiquettes modifiées
+dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles restent dans le navigateur.
+
+## L'app web
+
+**Liste des commandants**
+- Tri par clic sur les en-têtes : **note**, rang, couverture, possédées, cœur, coût, bracket, salt, decks EDHREC.
+- **Réglages de la note** (panneau dépliable) : poids de la couverture, du coût, du bracket et du salt,
+  coût de référence, pénalité « peu de decks ». Conservés dans le navigateur. Filtre « Decks EDHREC min ».
+- Étiquettes affichées à côté du nom ; filtre « Étiquette » et case « afficher les rejetés ».
+- Filtres : recherche par nom, pastilles de couleurs (option « couleurs exactes »),
+  « commandants que je n'ai pas », « masquer mes decks montés », bracket max, coût max,
+  « couverture libre » (ignore les cartes déjà prises par un deck monté).
+- Survol d'un nom : image de la carte. Clic : page du commandant.
+- Marqueurs : **★ possédé** (j'ai la carte du commandant), **▣ nom** (deck déjà monté).
+
+**Page d'un commandant**
+- Boutons d'étiquettes : ★ favori, à tester, monté, rejeté (enregistrés dans `tags.json`).
+- Chiffres clés : note constructible, couverture, cartes possédées, cœur, coût pour compléter, bracket typique
+  (avec la répartition des decks EDHREC), nombre de Game Changers, thèmes, salt.
+- Toutes les cartes conseillées, groupées par catégorie, avec :
+  - ● possédée et libre · ◐ possédée mais tous les exemplaires sont dans des decks · ○ manquante
+  - le **% d'utilisation** avec ce commandant (barre verte si possédée, rouge sinon ;
+    le survol donne les chiffres bruts « decks qui la jouent / decks possibles »)
+  - le prix Cardmarket, la synergie, le badge **GC** (Game Changer), les decks qui l'utilisent.
+- Filtres : Toutes / Possédées / Libres / Dans mes decks / Manquantes, utilisation minimum,
+  tri (utilisation, synergie, prix, nom), « sans Game Changers ».
+- Boutons : copier mes cartes (liste), copier les manquantes (selon les filtres, avec le total en €),
+  lien vers la page EDHREC.
+
+## Comment lire les chiffres
+
+| Indicateur | Définition |
+|---|---|
+| **% d'utilisation** (`usage_pct`) | part des decks de ce commandant qui jouent la carte (`decks_with_card / decks_possible`) |
+| **Couverture** (`coverage_pct`) | part des cartes conseillées que je possède, **pondérée par leur % d'utilisation** : avoir Sol Ring (90 %) compte bien plus qu'une carte à 5 % |
+| **Couverture libre** (`coverage_free_pct`) | idem, en ne comptant que les cartes dont il reste un exemplaire hors des decks montés |
+| **Cœur** (`core`, `core_owned`) | cartes jouées dans ≥ 30 % des decks : combien j'en ai / combien il y en a |
+| **Coût** (`total_cost_eur`) | prix des cartes du cœur manquantes + prix du commandant si je ne l'ai pas. Les cartes sans prix sont comptées à 0 (`missing_core_unpriced`) |
+| **Bracket** | bracket médian des decks EDHREC : 1–2 casual, 3 optimisé, 4 fort, 5 cEDH |
+| **Salt** | score EDHREC de « à quel point ça énerve la table », de 0 à 4 |
+| **Note** (`score`, calculée à l'affichage) | note « constructible » sur 100 = moyenne pondérée de 4 sous-notes : couverture (pleine à 60 %), coût (1 à 0 €, 0 au-delà de 300 €), bracket (1–2 → 1, 3 → 0,7, 4 → 0,3, 5 → 0), salt (1 à 0, 0 à partir de 3). Poids par défaut 50 / 25 / 15 / 10. Utilise la couverture « libre ». Puis **réduite pour les commandants peu joués** (listes EDHREC peu fiables) : × (1 − 0,5 × (1 − fiabilité)), fiabilité = log(decks) / log(1000), plafonnée à 1 → environ −7 % à 400 decks, −17 % à 100, −26 % à 25 |
+| **Synergie** | à quel point la carte est plus jouée avec ce commandant que dans les autres decks des mêmes couleurs |
+
+À savoir :
+- Les commandants très populaires ont des listes génériques et longues (250–300 cartes) :
+  une couverture de 20–25 % y est normale. Les bons candidats sont ceux qui dépassent 40 %.
+- Les prix sont ceux de l'impression référencée par EDHREC, pas forcément la moins chère.
+- Les terrains de base sont ignorés partout.
+
+## Format des données (pour réutiliser dans une autre app)
+
+`data/index.json`
+```json
+{
+  "generated": "2026-12-15T14:25:29Z",
+  "collection": { "file": "whiteBox.csv", "cards": 2558, "decks": { "Jodah": 100 } },
+  "core_threshold_pct": 30,
+  "source": "EDHREC + Scryfall (prix Cardmarket en €)",
+  "commanders": [ {
+    "rank": 85, "slug": "ragost-deft-gastronaut", "name": "Ragost, Deft Gastronaut",
+    "colors": "RW", "edhrec_decks": 20422, "scryfall_id": "…",
+    "recommended": 280, "owned": 99, "free": 97,
+    "coverage_pct": 54.0, "coverage_free_pct": 52.9,
+    "core": 75, "core_owned": 51, "core_in_decks": 0,
+    "missing_core_cost_eur": 95.42, "missing_core_unpriced": 0,
+    "have_commander": true, "commander_price_eur": 0.26, "total_cost_eur": 95.42,
+    "built_deck": null,
+    "bracket": 3, "bracket_counts": { "2": 9767, "3": 6246, "4": 3419, "5": 990 },
+    "salt": 0.17, "game_changers": 9, "game_changers_core": 0,
+    "themes": ["Artifacts", "Burn", "Lifegain", "Tokens", "Food", "Combo"]
+  } ]
+}
+```
+
+`data/commanders/<slug>.json` : les mêmes champs que ci-dessus, plus `generated` et `cards` :
+```json
+{ "name": "Sol Ring", "category": "Mana Artifacts",
+  "usage_pct": 88.8, "decks_with_card": 18130, "decks_possible": 20422, "synergy_pct": 4.4,
+  "scryfall_id": "…", "price_eur": 1.2, "price_usd": 1.5, "game_changer": false,
+  "owned": true, "qty_owned": 3, "qty_free": 2, "owned_as": "Sol Ring",
+  "in_decks": [ { "deck": "Jodah", "qty": 1 } ] }
+```
+
+Images : `https://api.scryfall.com/cards/<scryfall_id>?format=image&version=normal`.
+
+## Sources
+
+- [EDHREC](https://edhrec.com) — listes de cartes, % d'utilisation, brackets, salt, thèmes
+  (endpoint JSON `json.edhrec.com/pages/commanders/<slug>.json`).
+- [Scryfall](https://scryfall.com/docs/api) — prix (Cardmarket €, TCGplayer $), Game Changers, images.
+
+Les deux sont interrogés poliment (pause entre les requêtes, cache de 7 jours).

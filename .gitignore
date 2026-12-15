@@ -1,0 +1,14 @@
+# Données personnelles : restent en local
+whiteBox.csv
+*.csv
+tags.json
+decks/*
+!decks/.gitkeep
+
+# Régénérables (python3 moxi.py collect)
+data/
+cache/
+
+# Divers
+__pycache__/
+*.tmp

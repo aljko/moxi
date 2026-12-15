@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moxi — decks constructibles</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel2: #23272e; --line: #2e333b;
+    --text: #e6e8eb; --muted: #8b929c; --accent: #d9a441; --ok: #5fb37a; --miss: #c8615a;
+    --W: #f3ecd2; --U: #4a90d9; --B: #8a7f8f; --R: #d9534f; --G: #4caf6a; --C: #b8b8b8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  a { color: inherit; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .5px; }
+  header h1 a { text-decoration: none; }
+  header .meta { color: var(--muted); font-size: 12px; }
+  main { padding: 20px 24px; max-width: 1300px; margin: 0 auto; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 16px; }
+  input[type=search], select { background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 7px 10px; border-radius: 6px; font: inherit; }
+  input[type=search] { min-width: 240px; }
+  label { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  input[type=range] { accent-color: var(--accent); }
+  .pips { display: inline-flex; gap: 3px; vertical-align: middle; }
+  .pip { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid #0006; }
+  .pipbtn { cursor: pointer; opacity: .3; width: 22px; height: 22px; border: 2px solid transparent; }
+  .pipbtn.on { opacity: 1; border-color: var(--text); }
+  .colorfilter { display: inline-flex; gap: 5px; align-items: center; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; cursor: pointer; position: sticky; top: 53px; background: var(--bg); }
+  th.sorted { color: var(--accent); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--panel); }
+  .bar-cell { width: 180px; }
+  .meter { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+  .meter > div { height: 100%; background: var(--accent); }
+  .star { color: var(--accent); font-size: 12px; margin-left: 6px; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--panel2); color: var(--muted); }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  /* détail */
+  .head { display: grid; grid-template-columns: 220px 1fr; gap: 24px; margin-bottom: 22px; }
+  .head img { width: 220px; border-radius: 11px; box-shadow: 0 6px 24px #0008; }
+  .head h2 { margin: 0 0 6px; font-size: 24px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 130px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .btn { background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 7px 12px; border-radius: 6px; cursor: pointer; font: inherit; text-decoration: none; display: inline-block; }
+  .btn:hover { border-color: var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { background: var(--panel2); border: 0; color: var(--muted); padding: 7px 12px; cursor: pointer; font: inherit; }
+  .seg button.on { background: var(--accent); color: #111; }
+  .cat { margin-top: 22px; }
+  .cat h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 0 0 6px; font-weight: 600; }
+  .cards td { padding: 5px 10px; }
+  .cards tr { cursor: default; }
+  .own { color: var(--ok); } .miss { color: var(--miss); }
+  .cname { cursor: help; }
+  #preview { position: fixed; pointer-events: none; width: 230px; border-radius: 11px; box-shadow: 0 8px 30px #000a; display: none; z-index: 10; }
+  .gc { font-size: 10px; font-weight: 700; color: #111; background: var(--accent); padding: 0 5px; border-radius: 3px; margin-left: 6px; }
+  .deckt { font-size: 11px; color: #9ab4d8; margin-left: 6px; }
+  .built { color: #9ab4d8; font-size: 12px; margin-left: 6px; }
+  .bk { display: inline-block; min-width: 22px; text-align: center; border-radius: 4px; padding: 0 5px; font-weight: 600; color: #111; }
+  .bk1, .bk2 { background: #5fb37a; } .bk3 { background: #d9c441; } .bk4 { background: #e08a3c; } .bk5 { background: #c8615a; }
+  .dist { display: flex; height: 10px; border-radius: 5px; overflow: hidden; width: 220px; margin-top: 4px; }
+  .dist div { height: 100%; }
+  input[type=number] { background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 6px 8px; border-radius: 6px; font: inherit; width: 80px; }
+  .tg { font-size: 11px; padding: 0 7px; border-radius: 9px; margin-left: 6px; border: 1px solid var(--line); }
+  .tg-favori { color: var(--accent); border-color: var(--accent); }
+  .tg-a-tester { color: #9ab4d8; border-color: #5a7aa8; }
+  .tg-monte { color: var(--ok); border-color: #3f8f5c; }
+  .tg-rejete { color: var(--miss); border-color: #8f3f3a; }
+  .tagbtns button { background: var(--panel2); border: 1px solid var(--line); color: var(--muted); padding: 5px 11px; border-radius: 14px; cursor: pointer; font: inherit; margin-right: 6px; }
+  .tagbtns button.on { color: #111; border-color: transparent; }
+  .tagbtns button.on[data-t=favori] { background: var(--accent); } .tagbtns button.on[data-t=a-tester] { background: #9ab4d8; }
+  .tagbtns button.on[data-t=monte] { background: var(--ok); } .tagbtns button.on[data-t=rejete] { background: var(--miss); }
+  .score { display: inline-block; min-width: 34px; text-align: center; font-weight: 700; border-radius: 5px; padding: 1px 6px; color: #111; }
+  details.weights { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; margin-bottom: 14px; }
+  details.weights summary { cursor: pointer; color: var(--muted); }
+  details.weights .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 22px; margin-top: 10px; }
+  details.weights label { justify-content: space-between; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #111; padding: 8px 16px; border-radius: 6px; display: none; }
+  @media (max-width: 700px) { .head { grid-template-columns: 1fr; } .bar-cell { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="#/">Moxi</a></h1>
+  <span class="meta" id="meta"></span>
+</header>
+<main id="app"><div class="empty">Chargement…</div></main>
+<img id="preview" alt="">
+<div class="toast" id="toast"></div>
+
+<script>
+const COLORS = ["W", "U", "B", "R", "G"];
+const img = (id, v = "normal") => id ? `https://api.scryfall.com/cards/${id}?format=image&version=${v}` : "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pips = ci => `<span class="pips">${(ci === "C" ? ["C"] : [...ci]).map(c => `<span class="pip" style="background:var(--${c})" title="${c}"></span>`).join("")}</span>`;
+const fmt = n => (n ?? 0).toLocaleString("fr-FR");
+const eur = n => n == null ? "?" : n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const bk = b => b ? `<span class="bk bk${b}" title="Bracket typique des decks EDHREC">${b}</span>` : "?";
+const BK_COLORS = { 1: "#3f8f5c", 2: "#5fb37a", 3: "#d9c441", 4: "#e08a3c", 5: "#c8615a" };
+
+let index = null;
+const cache = {};
+const state = { q: "", colors: new Set(), exact: false, notOwned: false, notBuilt: false, maxBracket: 5, maxCost: "", useFree: false,
+                tag: "", showRejected: false, minDecks: "", sort: "score", dir: -1 };
+const TAGS = { favori: "★ favori", "a-tester": "à tester", monte: "monté", rejete: "rejeté" };
+let tags = {};          // {slug: ["favori", …]} — fichier tags.json, partagé avec la CLI
+let tagsReadOnly = false;
+
+/* Note « constructible » /100 : même formule que build_score() dans moxi.py */
+const DEFAULT_W = { coverage: 50, cost: 25, bracket: 15, salt: 10, costRef: 300, reliability: 50 };
+const RELIABLE_DECKS = 1000;
+const reliability = c => (c.edhrec_decks ?? 0) > 1 ? Math.min(1, Math.log10(c.edhrec_decks) / Math.log10(RELIABLE_DECKS)) : 0;
+const W = Object.assign({}, DEFAULT_W, JSON.parse(localStorage.getItem("moxi.weights") || "{}"));
+function buildScore(c) {
+  const cov = c.coverage_free_pct ?? c.coverage_pct ?? 0;
+  const p = {
+    coverage: Math.min(cov / 60, 1),
+    cost: Math.max(0, 1 - (c.total_cost_eur ?? 0) / W.costRef),
+    bracket: ({ 1: 1, 2: 1, 3: 0.7, 4: 0.3, 5: 0 })[c.bracket] ?? 0.5,
+    salt: c.salt == null ? 0.5 : Math.max(0, 1 - c.salt / 3),
+  };
+  const tot = W.coverage + W.cost + W.bracket + W.salt || 1;
+  const raw = (p.coverage * W.coverage + p.cost * W.cost + p.bracket * W.bracket + p.salt * W.salt) / tot * 100;
+  return Math.round(raw * (1 - W.reliability / 100 * (1 - reliability(c))));
+}
+const scoreBadge = n => `<span class="score" style="background:hsl(${Math.round(n * 1.2)},55%,52%)">${n}</span>`;
+const tagChips = slug => (tags[slug] || []).map(t => `<span class="tg tg-${t}">${TAGS[t] || t}</span>`).join("");
+
+async function saveTags(slug, list) {
+  tags[slug] = list;
+  try {
+    const r = await fetch("api/tags", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, tags: list }) });
+    if (!r.ok) throw new Error(r.status);
+    tags = await r.json();
+  } catch (e) {  // serveur sans API (pas « moxi.py serve ») : on garde dans le navigateur
+    tagsReadOnly = true;
+    localStorage.setItem("moxi.tags", JSON.stringify(tags));
+    toast("Étiquettes gardées dans ce navigateur seulement (lance « python3 moxi.py serve » pour les enregistrer)");
+  }
+}
+const dstate = { show: "all", min: 0, sort: "usage_pct", group: true, noGC: false };
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`${url} : ${r.status}`);
+  return r.json();
+}
+
+async function boot() {
+  try {
+    index = await getJSON("data/index.json");
+  } catch (e) {
+    document.getElementById("app").innerHTML = `<div class="empty">Impossible de lire <code>data/index.json</code>.<br><br>
+      Lance d'abord <code>python3 moxi.py collect</code>, puis <code>python3 moxi.py serve</code>.<br><br><small>${esc(e.message)}</small></div>`;
+    return;
+  }
+  try { tags = await getJSON("tags.json"); } catch { tags = JSON.parse(localStorage.getItem("moxi.tags") || "{}"); }
+  index.commanders.forEach(c => c.score = buildScore(c));
+  const c = index.collection;
+  document.getElementById("meta").textContent =
+    `${index.commanders.length} commandants · collection ${c.file} (${fmt(c.cards)} cartes)` +
+    (c.decks && Object.keys(c.decks).length ? ` · decks montés : ${Object.keys(c.decks).join(", ")}` : "") +
+    ` · données du ${new Date(index.generated).toLocaleString("fr-FR")}`;
+  window.addEventListener("hashchange", route);
+  route();
+}
+
+function route() {
+  const m = location.hash.match(/^#\/c\/(.+)$/);
+  m ? showDeck(decodeURIComponent(m[1])) : showList();
+}
+
+/* ---------- liste ---------- */
+function showList() {
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="bar">
+      <input type="search" id="q" placeholder="Rechercher un commandant…" value="${esc(state.q)}">
+      <span class="colorfilter">${COLORS.map(c => `<span class="pip pipbtn ${state.colors.has(c) ? "on" : ""}" data-c="${c}" style="background:var(--${c})" title="${c}"></span>`).join("")}</span>
+      <label><input type="checkbox" id="exact" ${state.exact ? "checked" : ""}> couleurs exactes</label>
+      <label><input type="checkbox" id="notowned" ${state.notOwned ? "checked" : ""}> commandants que je n'ai pas</label>
+      <label><input type="checkbox" id="notbuilt" ${state.notBuilt ? "checked" : ""}> masquer mes decks montés</label>
+    </div>
+    <div class="bar">
+      <label>Bracket max <select id="maxbk">${[1,2,3,4,5].map(b => `<option ${state.maxBracket == b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
+      <label title="Ignorer les commandants trop peu joués">Decks EDHREC min <input type="number" id="mindecks" min="0" step="50" placeholder="0" value="${state.minDecks}"></label>
+      <label>Coût max <input type="number" id="maxcost" min="0" step="10" placeholder="€" value="${state.maxCost}"> €</label>
+      <label title="Ne compter que les cartes qui ne sont pas déjà dans un deck monté"><input type="checkbox" id="usefree" ${state.useFree ? "checked" : ""}> couverture « libre » (hors decks montés)</label>
+      <label>Étiquette <select id="tagf"><option value="">toutes</option>${Object.entries(TAGS).map(([k, v]) => `<option value="${k}" ${state.tag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label><input type="checkbox" id="showrej" ${state.showRejected ? "checked" : ""}> afficher les rejetés</label>
+    </div>
+    <details class="weights" ${localStorage.getItem("moxi.wopen") ? "open" : ""}>
+      <summary>Réglages de la note « constructible » — couverture ${W.coverage} · coût ${W.cost} · bracket ${W.bracket} · salt ${W.salt}</summary>
+      <div class="grid">
+        ${[["coverage", "Couverture"], ["cost", "Coût"], ["bracket", "Bracket bas (casual)"], ["salt", "Salt bas"]].map(([k, l]) =>
+          `<label>${l} <input type="range" min="0" max="100" step="5" data-w="${k}" value="${W[k]}"> <b>${W[k]}</b></label>`).join("")}
+        <label title="Les commandants joués dans moins de ${RELIABLE_DECKS} decks ont des listes moins fiables">Pénalité « peu de decks » <input type="range" min="0" max="100" step="5" data-w="reliability" value="${W.reliability}"> <b>${W.reliability}</b></label>
+        <label>Coût qui vaut 0 <input type="number" min="10" step="10" data-w="costRef" value="${W.costRef}"> €</label>
+        <button class="btn" id="wreset">Valeurs par défaut</button>
+      </div>
+      <p style="color:var(--muted);font-size:12px;margin:8px 0 2px">Couverture pleine à partir de 60 % ; coût noté de 1 (0 €) à 0 (au-delà du coût de référence) ;
+        bracket 1–2 = 1, 3 = 0,7, 4 = 0,3, 5 = 0 ; salt de 1 (0) à 0 (3 et plus).
+        Pénalité : un commandant joué dans moins de ${RELIABLE_DECKS} decks voit sa note réduite (jusqu'à −pénalité % pour ~1 deck).
+        Mêmes réglages qu'en CLI avec <code>--weights</code> et <code>--reliability</code>.</p>
+    </details>
+    <table>
+      <thead><tr>
+        ${th("score", "Note", true)}${th("rank", "Rang", true)}${th("name", "Commandant")}<th>Couleurs</th>
+        ${th(covKey(), state.useFree ? "Couv. libre" : "Couverture", true)}<th class="bar-cell"></th>
+        ${th("owned", "Possédées", true)}${th("core_owned", "Cœur", true)}${th("total_cost_eur", "Coût", true)}${th("bracket", "Bracket", true)}${th("salt", "Salt", true)}${th("edhrec_decks", "Decks EDHREC", true)}
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="meta" style="color:var(--muted);font-size:12px;margin-top:14px">
+      Couverture = part des cartes conseillées que tu possèdes, pondérée par leur % d'utilisation.
+      Cœur = cartes jouées dans ≥${index.core_threshold_pct}% des decks.
+      Coût = cartes du cœur manquantes + commandant si tu ne l'as pas (prix Cardmarket via Scryfall).
+      Bracket = niveau de puissance médian des decks EDHREC (1–2 casual, 3 optimisé, 4 fort, 5 cEDH).
+      Salt = à quel point le commandant agace la table (0–4).
+      Note = note « constructible » sur 100, réglable ci-dessus.</p>`;
+  document.getElementById("q").oninput = e => { state.q = e.target.value; renderRows(); };
+  document.getElementById("exact").onchange = e => { state.exact = e.target.checked; renderRows(); };
+  document.getElementById("notowned").onchange = e => { state.notOwned = e.target.checked; renderRows(); };
+  document.getElementById("notbuilt").onchange = e => { state.notBuilt = e.target.checked; renderRows(); };
+  document.getElementById("maxbk").onchange = e => { state.maxBracket = +e.target.value; renderRows(); };
+  document.getElementById("maxcost").oninput = e => { state.maxCost = e.target.value; renderRows(); };
+  document.getElementById("mindecks").oninput = e => { state.minDecks = e.target.value; renderRows(); };
+  document.getElementById("tagf").onchange = e => { state.tag = e.target.value; renderRows(); };
+  document.getElementById("showrej").onchange = e => { state.showRejected = e.target.checked; renderRows(); };
+  app.querySelector("details.weights").ontoggle = e => e.target.open ? localStorage.setItem("moxi.wopen", 1) : localStorage.removeItem("moxi.wopen");
+  app.querySelectorAll("[data-w]").forEach(inp => inp.oninput = () => {
+    W[inp.dataset.w] = inp.value === "" ? DEFAULT_W[inp.dataset.w] : +inp.value;
+    if (inp.type === "range") inp.nextElementSibling.textContent = inp.value;
+    localStorage.setItem("moxi.weights", JSON.stringify(W));
+    index.commanders.forEach(c => c.score = buildScore(c));
+    app.querySelector("details.weights summary").textContent =
+      `Réglages de la note « constructible » — couverture ${W.coverage} · coût ${W.cost} · bracket ${W.bracket} · salt ${W.salt}`;
+    renderRows();
+  });
+  document.getElementById("wreset").onclick = () => { Object.assign(W, DEFAULT_W); localStorage.removeItem("moxi.weights"); index.commanders.forEach(c => c.score = buildScore(c)); showList(); };
+  document.getElementById("usefree").onchange = e => { state.useFree = e.target.checked; if (state.sort.startsWith("coverage")) state.sort = covKey(); showList(); };
+  app.querySelectorAll(".pipbtn").forEach(p => p.onclick = () => {
+    state.colors.has(p.dataset.c) ? state.colors.delete(p.dataset.c) : state.colors.add(p.dataset.c);
+    p.classList.toggle("on"); renderRows();
+  });
+  app.querySelectorAll("th[data-k]").forEach(h => h.onclick = () => {
+    const k = h.dataset.k;
+    state.dir = state.sort === k ? -state.dir : (["name", "rank", "total_cost_eur", "bracket", "salt"].includes(k) ? 1 : -1);
+    state.sort = k; showList();
+  });
+  renderRows();
+}
+
+const covKey = () => state.useFree ? "coverage_free_pct" : "coverage_pct";
+function th(k, label, num) {
+  const on = state.sort === k;
+  return `<th data-k="${k}" class="${num ? "num" : ""} ${on ? "sorted" : ""}">${label}${on ? (state.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+}
+
+function renderRows() {
+  const q = state.q.trim().toLowerCase();
+  let rows = index.commanders.filter(c => {
+    if (q && !c.name.toLowerCase().includes(q)) return false;
+    if (state.notOwned && c.have_commander) return false;
+    const t = tags[c.slug] || [];
+    if (state.notBuilt && (c.built_deck || t.includes("monte"))) return false;
+    if (!state.showRejected && t.includes("rejete") && state.tag !== "rejete") return false;
+    if (state.tag && !t.includes(state.tag)) return false;
+    if ((c.bracket ?? 0) > state.maxBracket) return false;
+    if (state.maxCost !== "" && (c.total_cost_eur ?? 0) > +state.maxCost) return false;
+    if (state.minDecks !== "" && (c.edhrec_decks ?? 0) < +state.minDecks) return false;
+    if (state.colors.size) {
+      const ci = new Set(c.colors === "C" ? [] : [...c.colors]);
+      if (state.exact) { if (ci.size !== state.colors.size || [...state.colors].some(x => !ci.has(x))) return false; }
+      else if ([...state.colors].some(x => !ci.has(x))) return false;
+    }
+    return true;
+  });
+  const k = state.sort;
+  rows.sort((a, b) => (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : (a[k] ?? 1e9) - (b[k] ?? 1e9)) * state.dir);
+  document.getElementById("rows").innerHTML = rows.length ? rows.map(c => `
+    <tr data-slug="${esc(c.slug)}">
+      <td class="num">${scoreBadge(c.score)}</td>
+      <td class="num">${c.rank ?? "–"}</td>
+      <td><span class="cname" data-img="${esc(c.scryfall_id)}">${esc(c.name)}</span>${c.have_commander ? '<span class="star" title="Tu possèdes ce commandant">★ possédé</span>' : ""}${c.built_deck ? `<span class="built" title="Deck monté">▣ ${esc(c.built_deck)}</span>` : ""}${tagChips(c.slug)}</td>
+      <td>${pips(c.colors)}</td>
+      <td class="num"><b>${c[covKey()] ?? c.coverage_pct}%</b></td>
+      <td class="bar-cell"><div class="meter"><div style="width:${Math.min(100, c[covKey()] ?? c.coverage_pct)}%"></div></div></td>
+      <td class="num">${state.useFree ? (c.free ?? c.owned) : c.owned} / ${c.recommended}</td>
+      <td class="num">${c.core_owned} / ${c.core}</td>
+      <td class="num" title="${c.have_commander ? "" : "dont commandant " + eur(c.commander_price_eur)}">${eur(c.total_cost_eur)}</td>
+      <td class="num">${bk(c.bracket)}</td>
+      <td class="num" style="color:var(--muted)">${c.salt ?? ""}</td>
+      <td class="num">${fmt(c.edhrec_decks)}</td>
+    </tr>`).join("") : `<tr><td colspan="12" class="empty">Aucun commandant ne correspond.</td></tr>`;
+  document.querySelectorAll("#rows tr[data-slug]").forEach(tr => tr.onclick = () => location.hash = `#/c/${encodeURIComponent(tr.dataset.slug)}`);
+  bindPreview();
+}
+
+/* ---------- détail ---------- */
+async function showDeck(slug) {
+  const app = document.getElementById("app");
+  app.innerHTML = `<div class="empty">Chargement…</div>`;
+  let d;
+  try { d = cache[slug] ??= await getJSON(`data/commanders/${slug}.json`); }
+  catch (e) { app.innerHTML = `<div class="empty">Pas de données pour ce commandant.<br><small>${esc(e.message)}</small></div>`; return; }
+  window.scrollTo(0, 0);
+  app.innerHTML = `
+    <p><a href="#/" class="btn">← Tous les commandants</a></p>
+    <div class="head">
+      <img src="${img(d.scryfall_id)}" alt="${esc(d.name)}">
+      <div>
+        <h2>${esc(d.name)}</h2>
+        <div>${pips(d.colors)} <span class="tag">Rang ${d.rank ?? "–"}</span>
+          <span class="tag">${fmt(d.edhrec_decks)} decks EDHREC</span>
+          <span class="tag" style="${d.have_commander ? "color:var(--ok)" : "color:var(--miss)"}">${d.have_commander ? "Commandant possédé" : "Commandant à acheter · " + eur(d.commander_price_eur)}</span>
+          ${d.built_deck ? `<span class="tag" style="color:#9ab4d8">▣ déjà monté : ${esc(d.built_deck)}</span>` : ""}
+          ${d.salt != null ? `<span class="tag">salt ${d.salt}</span>` : ""}</div>
+        ${d.themes?.length ? `<div style="margin-top:8px">${d.themes.map(t => `<span class="tag">${esc(t)}</span>`).join(" ")}</div>` : ""}
+        <div class="tagbtns" style="margin-top:12px">${Object.entries(TAGS).map(([k, v]) =>
+          `<button data-t="${k}" class="${(tags[d.slug] || []).includes(k) ? "on" : ""}">${v}</button>`).join("")}</div>
+        <div class="stats">
+          <div class="stat"><b>${scoreBadge(buildScore(d))}</b><span>note constructible · fiabilité ${Math.round(reliability(d) * 100)} %</span></div>
+          <div class="stat"><b>${d.coverage_pct}%</b><span>couverture</span></div>
+          <div class="stat"><b>${d.owned} / ${d.recommended}</b><span>cartes conseillées possédées</span></div>
+          <div class="stat"><b>${d.core_owned} / ${d.core}</b><span>cœur (≥${index?.core_threshold_pct ?? 30}% d'utilisation)${d.core_in_decks ? ` · ${d.core_in_decks} dans tes decks` : ""}</span></div>
+          <div class="stat"><b>${eur(d.total_cost_eur)}</b><span>pour compléter le cœur${d.have_commander ? "" : " + commandant"}${d.missing_core_unpriced ? ` (${d.missing_core_unpriced} sans prix)` : ""}</span></div>
+          <div class="stat"><b>${bk(d.bracket)}</b><span>bracket typique</span>${bracketDist(d.bracket_counts)}</div>
+          <div class="stat"><b>${d.game_changers ?? 0}</b><span>Game Changers conseillés (${d.game_changers_core ?? 0} dans le cœur)</span></div>
+        </div>
+        <div class="bar">
+          <span class="seg" id="show">
+            <button data-v="all">Toutes</button><button data-v="owned">Possédées</button><button data-v="free">Libres</button><button data-v="indeck">Dans mes decks</button><button data-v="missing">Manquantes</button>
+          </span>
+          <label>Utilisation ≥ <input type="range" id="min" min="0" max="90" step="5" value="${dstate.min}"> <b id="minv">${dstate.min}%</b></label>
+          <select id="dsort">
+            <option value="usage_pct">Trier par % d'utilisation</option>
+            <option value="synergy_pct">Trier par synergie</option>
+            <option value="price_eur">Trier par prix</option>
+            <option value="name">Trier par nom</option>
+          </select>
+          <label><input type="checkbox" id="group" ${dstate.group ? "checked" : ""}> grouper par catégorie</label>
+          <label><input type="checkbox" id="nogc" ${dstate.noGC ? "checked" : ""}> sans Game Changers</label>
+        </div>
+        <div class="bar">
+          <button class="btn" id="copyOwned">Copier mes cartes (liste)</button>
+          <button class="btn" id="copyMissing">Copier les manquantes</button>
+          <a class="btn" href="https://edhrec.com/commanders/${esc(d.slug)}" target="_blank" rel="noopener">Voir sur EDHREC ↗</a>
+        </div>
+      </div>
+    </div>
+    <div id="cards"></div>`;
+  app.querySelectorAll(".tagbtns button").forEach(b => b.onclick = async () => {
+    const cur = new Set(tags[d.slug] || []);
+    cur.has(b.dataset.t) ? cur.delete(b.dataset.t) : cur.add(b.dataset.t);
+    b.classList.toggle("on");
+    await saveTags(d.slug, [...cur].sort());
+  });
+  app.querySelectorAll("#show button").forEach(b => {
+    b.classList.toggle("on", b.dataset.v === dstate.show);
+    b.onclick = () => { dstate.show = b.dataset.v; app.querySelectorAll("#show button").forEach(x => x.classList.toggle("on", x === b)); renderCards(d); };
+  });
+  document.getElementById("min").oninput = e => { dstate.min = +e.target.value; document.getElementById("minv").textContent = dstate.min + "%"; renderCards(d); };
+  const ds = document.getElementById("dsort"); ds.value = dstate.sort; ds.onchange = e => { dstate.sort = e.target.value; renderCards(d); };
+  document.getElementById("group").onchange = e => { dstate.group = e.target.checked; renderCards(d); };
+  document.getElementById("nogc").onchange = e => { dstate.noGC = e.target.checked; renderCards(d); };
+  document.getElementById("copyOwned").onclick = () => copy([`1 ${d.name}`, ...d.cards.filter(c => c.owned && c.name !== d.name).map(c => `1 ${c.owned_as || c.name}`)], "Cartes possédées copiées");
+  document.getElementById("copyMissing").onclick = () => {
+    const miss = visible(d).filter(c => !c.owned);
+    copy(miss.map(c => `1 ${c.name}`), `Manquantes copiées (filtre appliqué, ${eur(miss.reduce((s, c) => s + (c.price_eur || 0), 0))})`);
+  };
+  renderCards(d);
+}
+
+function bracketDist(counts) {
+  const tot = Object.values(counts || {}).reduce((a, b) => a + b, 0);
+  if (!tot) return "";
+  return `<div class="dist" title="${Object.entries(counts).sort().map(([b, n]) => `bracket ${b} : ${Math.round(n / tot * 100)}%`).join(" · ")}">` +
+    Object.entries(counts).sort().map(([b, n]) => `<div style="width:${n / tot * 100}%;background:${BK_COLORS[b] || "#777"}"></div>`).join("") + "</div>";
+}
+
+function visible(d) {
+  const show = { all: () => true, owned: c => c.owned, missing: c => !c.owned,
+                 free: c => (c.qty_free ?? c.qty_owned) > 0, indeck: c => c.owned && c.qty_free === 0 }[dstate.show];
+  let cs = d.cards.filter(c => c.usage_pct >= dstate.min && show(c) && !(dstate.noGC && c.game_changer));
+  const k = dstate.sort;
+  cs.sort((a, b) => k === "name" ? a.name.localeCompare(b.name) : (b[k] ?? -1e9) - (a[k] ?? -1e9));
+  return cs;
+}
+
+function renderCards(d) {
+  const cs = visible(d);
+  const groups = {};
+  if (dstate.group) cs.forEach(c => (groups[c.category] ??= []).push(c));
+  else groups[`${cs.length} cartes`] = cs;
+  const row = c => `<tr>
+      <td style="width:22px" class="${c.owned ? "own" : "miss"}" title="${!c.owned ? "manquante" : c.qty_free === 0 ? "possédée mais déjà dans un deck" : "possédée et libre"}">${!c.owned ? "○" : c.qty_free === 0 ? "◐" : "●"}</td>
+      <td><span class="cname" data-img="${esc(c.scryfall_id)}">${esc(c.owned_as || c.name)}</span>${c.qty_owned > 1 ? ` <span class="tag">×${c.qty_owned}</span>` : ""}${c.game_changer ? '<span class="gc" title="Game Changer : carte qui fait monter le bracket">GC</span>' : ""}${c.in_decks?.length ? `<span class="deckt" title="${c.qty_free ? c.qty_free + " exemplaire(s) libre(s)" : "aucun exemplaire libre"}">▣ ${c.in_decks.map(w => esc(w.deck)).join(", ")}${c.qty_free ? "" : " (pris)"}</span>` : ""}</td>
+      <td class="bar-cell"><div class="meter"><div style="width:${c.usage_pct}%;background:${c.owned ? "var(--ok)" : "var(--miss)"}"></div></div></td>
+      <td class="num" title="${fmt(c.decks_with_card)} / ${fmt(c.decks_possible)} decks"><b>${c.usage_pct}%</b></td>
+      <td class="num" style="color:${c.owned ? "var(--muted)" : "var(--text)"}" title="prix Cardmarket">${c.price_eur == null ? "" : eur(c.price_eur)}</td>
+      <td class="num" style="color:var(--muted)" title="synergie">${c.synergy_pct == null ? "" : (c.synergy_pct > 0 ? "+" : "") + c.synergy_pct + "%"}</td>
+    </tr>`;
+  document.getElementById("cards").innerHTML = cs.length ? Object.entries(groups).map(([cat, list]) => `
+    <div class="cat"><h3>${esc(cat)} · ${list.filter(c => c.owned).length}/${list.length}</h3>
+      <table class="cards"><tbody>${list.map(row).join("")}</tbody></table></div>`).join("")
+    : `<div class="empty">Aucune carte avec ces filtres.</div>`;
+  bindPreview();
+}
+
+/* ---------- aperçu d'image et presse-papier ---------- */
+const prev = document.getElementById("preview");
+function bindPreview() {
+  document.querySelectorAll(".cname[data-img]").forEach(el => {
+    if (!el.dataset.img) return;
+    el.onmouseenter = () => { prev.src = img(el.dataset.img); prev.style.display = "block"; };
+    el.onmouseleave = () => { prev.style.display = "none"; };
+    el.onmousemove = e => {
+      const x = e.clientX + 250 > innerWidth ? e.clientX - 250 : e.clientX + 20;
+      const y = Math.min(e.clientY - 40, innerHeight - 330);
+      prev.style.left = x + "px"; prev.style.top = Math.max(10, y) + "px";
+    };
+  });
+}
+function toast(msg) {
+  const t = document.getElementById("toast"); t.textContent = msg;
+  t.style.display = "block"; clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 2600);
+}
+async function copy(lines, msg) {
+  await navigator.clipboard.writeText(lines.join("\n"));
+  toast(`${msg} (${lines.length})`);
+}
+
+boot();
+</script>
+</body>
+</html>
