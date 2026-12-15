@@ -19,6 +19,12 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
 - `tags.json` : étiquettes de l'utilisateur (favori / a-tester / monte / rejete). **Donnée utilisateur,
   ne jamais supprimer ni régénérer.** Écrite par `moxi.py tag` et par l'app via `POST /api/tags` (serve).
 
+## Dépôt
+
+- GitHub : `git@github.com:aljko/moxi.git` (public), branche `main`, push en SSH.
+- Choix de l'utilisateur (2026-12-15) : **code seulement**. `whiteBox.csv` / `*.csv`, `tags.json`,
+  le contenu de `decks/`, `data/` et `cache/` sont dans `.gitignore` et ne doivent jamais être poussés.
+
 ## Décisions de conception
 
 - Les données sont faites pour être **réutilisées par une app web** : JSON, `index.json` (résumé)
@@ -70,7 +76,7 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
 
 Brouillon de deck automatique (99 cartes équilibrées, export), liste d'achats regroupée entre
 plusieurs decks, page par carte (dans quels commandants elle sert / cartes inutilisées),
-impressions FR (Scryfall ID du CSV), `git init`.
+impressions FR (Scryfall ID du CSV).
 
 ## Vérifier un changement
 
