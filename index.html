@@ -213,16 +213,18 @@ function showList() {
     </details>
     <table>
       <thead><tr>
-        ${th("score", "Note", true)}${th("rank", "Rang", true)}${th("name", "Commandant")}<th>Couleurs</th>
+        ${th("score", "Note", true)}${th("edhrec_rank", "Rang EDHREC", true)}${th("name", "Commandant")}<th>Couleurs</th>
         ${th(covKey(), state.useFree ? "Couv. libre" : "Couverture", true)}<th class="bar-cell"></th>
-        ${th("owned", "Possédées", true)}${th("core_owned", "Cœur", true)}${th("total_cost_eur", "Coût", true)}${th("bracket", "Bracket", true)}${th("salt", "Salt", true)}${th("edhrec_decks", "Decks EDHREC", true)}
+        ${th("owned", "Possédées", true)}${th("core_owned", "Cœur", true)}${th("total_cost_eur", "Coût", true)}${th("lands_free", "Terrains", true)}${th("bracket", "Bracket", true)}${th("salt", "Salt", true)}${th("edhrec_decks", "Decks EDHREC", true)}
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <p class="meta" style="color:var(--muted);font-size:12px;margin-top:14px">
-      Couverture = part des cartes conseillées que tu possèdes, pondérée par leur % d'utilisation.
+      Couverture = part des sorts conseillés que tu possèdes, pondérée par leur % d'utilisation
+      (les terrains sont interchangeables : ils sont résumés dans « Terrains »).
+      Terrains = tes terrains non basiques libres jouables dans ces couleurs (entre parenthèses : ceux qui fixent ≥ 2 couleurs).
       Cœur = cartes jouées dans ≥${index.core_threshold_pct}% des decks.
-      Coût = cartes du cœur manquantes + commandant si tu ne l'as pas (prix Cardmarket via Scryfall).
+      Coût = sorts du cœur manquants + commandant si tu ne l'as pas (prix Cardmarket via Scryfall).
       Bracket = niveau de puissance médian des decks EDHREC (1–2 casual, 3 optimisé, 4 fort, 5 cEDH).
       Salt = à quel point le commandant agace la table (0–4).
       Note = note « constructible » sur 100, réglable ci-dessus.</p>`;
@@ -253,7 +255,7 @@ function showList() {
   });
   app.querySelectorAll("th[data-k]").forEach(h => h.onclick = () => {
     const k = h.dataset.k;
-    state.dir = state.sort === k ? -state.dir : (["name", "rank", "total_cost_eur", "bracket", "salt"].includes(k) ? 1 : -1);
+    state.dir = state.sort === k ? -state.dir : (["name", "rank", "edhrec_rank", "total_cost_eur", "bracket", "salt"].includes(k) ? 1 : -1);
     state.sort = k; showList();
   });
   renderRows();
@@ -289,7 +291,7 @@ function renderRows() {
   document.getElementById("rows").innerHTML = rows.length ? rows.map(c => `
     <tr data-slug="${esc(c.slug)}">
       <td class="num">${scoreBadge(c.score)}</td>
-      <td class="num">${c.rank ?? "–"}</td>
+      <td class="num" title="Rang de popularité sur EDHREC">${c.edhrec_rank ? "#" + fmt(c.edhrec_rank) : "–"}</td>
       <td><span class="cname" data-img="${esc(c.scryfall_id)}">${esc(c.name)}</span>${c.have_commander ? '<span class="star" title="Tu possèdes ce commandant">★ possédé</span>' : ""}${c.built_deck ? `<span class="built" title="Deck monté">▣ ${esc(c.built_deck)}</span>` : ""}${tagChips(c.slug)}</td>
       <td>${pips(c.colors)}</td>
       <td class="num"><b>${c[covKey()] ?? c.coverage_pct}%</b></td>
@@ -297,10 +299,11 @@ function renderRows() {
       <td class="num">${state.useFree ? (c.free ?? c.owned) : c.owned} / ${c.recommended}</td>
       <td class="num">${c.core_owned} / ${c.core}</td>
       <td class="num" title="${c.have_commander ? "" : "dont commandant " + eur(c.commander_price_eur)}">${eur(c.total_cost_eur)}</td>
+      <td class="num" title="Mes terrains non basiques libres jouables dans ces couleurs${c.lands_fixing_free != null ? ", dont " + c.lands_fixing_free + " qui fixent ≥ 2 couleurs" : ""}">${c.lands_free ?? "?"}${c.lands_fixing_free != null ? ` <span style="color:var(--muted)">(${c.lands_fixing_free})</span>` : ""}</td>
       <td class="num">${bk(c.bracket)}</td>
       <td class="num" style="color:var(--muted)">${c.salt ?? ""}</td>
       <td class="num">${fmt(c.edhrec_decks)}</td>
-    </tr>`).join("") : `<tr><td colspan="12" class="empty">Aucun commandant ne correspond.</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="13" class="empty">Aucun commandant ne correspond.</td></tr>`;
   document.querySelectorAll("#rows tr[data-slug]").forEach(tr => tr.onclick = () => location.hash = `#/c/${encodeURIComponent(tr.dataset.slug)}`);
   bindPreview();
 }
@@ -319,7 +322,7 @@ async function showDeck(slug) {
       <img src="${img(d.scryfall_id)}" alt="${esc(d.name)}">
       <div>
         <h2>${esc(d.name)}</h2>
-        <div>${pips(d.colors)} <span class="tag">Rang ${d.rank ?? "–"}</span>
+        <div>${pips(d.colors)} <span class="tag">#${d.edhrec_rank ? fmt(d.edhrec_rank) : "?"} sur EDHREC</span>
           <span class="tag">${fmt(d.edhrec_decks)} decks EDHREC</span>
           <span class="tag" style="${d.have_commander ? "color:var(--ok)" : "color:var(--miss)"}">${d.have_commander ? "Commandant possédé" : "Commandant à acheter · " + eur(d.commander_price_eur)}</span>
           ${d.built_deck ? `<span class="tag" style="color:#9ab4d8">▣ déjà monté : ${esc(d.built_deck)}</span>` : ""}
@@ -330,9 +333,11 @@ async function showDeck(slug) {
         <div class="stats">
           <div class="stat"><b>${scoreBadge(buildScore(d))}</b><span>note constructible · fiabilité ${Math.round(reliability(d) * 100)} %</span></div>
           <div class="stat"><b>${d.coverage_pct}%</b><span>couverture</span></div>
-          <div class="stat"><b>${d.owned} / ${d.recommended}</b><span>cartes conseillées possédées</span></div>
+          <div class="stat"><b>${d.owned} / ${d.recommended}</b><span>sorts conseillés possédés</span></div>
           <div class="stat"><b>${d.core_owned} / ${d.core}</b><span>cœur (≥${index?.core_threshold_pct ?? 30}% d'utilisation)${d.core_in_decks ? ` · ${d.core_in_decks} dans tes decks` : ""}</span></div>
-          <div class="stat"><b>${eur(d.total_cost_eur)}</b><span>pour compléter le cœur${d.have_commander ? "" : " + commandant"}${d.missing_core_unpriced ? ` (${d.missing_core_unpriced} sans prix)` : ""}</span></div>
+          <div class="stat"><b>${eur(d.total_cost_eur)}</b><span>sorts du cœur à acheter${d.have_commander ? "" : " + commandant"}${d.missing_core_unpriced ? ` (${d.missing_core_unpriced} sans prix)` : ""}</span></div>
+          <div class="stat"><b>${d.lands_free ?? "?"}${d.lands_fixing_free != null ? ` <small style="font-size:13px;color:var(--muted)">dont ${d.lands_fixing_free} fixent</small>` : ""}</b>
+            <span>terrains non basiques libres dans ces couleurs · conseillés possédés ${d.lands_recommended_owned ?? "?"}/${d.lands_recommended ?? "?"}${d.missing_core_lands_cost_eur ? ` · terrains du cœur manquants ${eur(d.missing_core_lands_cost_eur)} (hors note)` : ""}</span></div>
           <div class="stat"><b>${bk(d.bracket)}</b><span>bracket typique</span>${bracketDist(d.bracket_counts)}</div>
           <div class="stat"><b>${d.game_changers ?? 0}</b><span>Game Changers conseillés (${d.game_changers_core ?? 0} dans le cœur)</span></div>
         </div>

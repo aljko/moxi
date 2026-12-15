@@ -11,7 +11,7 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
 ## Organisation
 
 - `moxi.py` : un seul fichier Python, **bibliothèque standard uniquement** (pas de pip).
-  Sous-commandes `collect`, `rescore`, `rank`, `deck`, `tag`, `serve`.
+  Sous-commandes `collect`, `next`, `rescore`, `rank`, `deck`, `tag`, `serve`.
 - `index.html` : app web en un seul fichier, JS vanilla, sans build ni dépendance. Lit `data/` via `fetch`.
 - `whiteBox.csv` : collection (export ManaBox, ~2 560 cartes, impressions FR, prix EUR).
 - `decks/` : exports ManaBox des decks montés (`.csv` ou `.txt`) ; nom de fichier = nom du deck.
@@ -38,14 +38,20 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
   Scryfall `cmd`) + `--colors` (pages couleur, 100 chacune) + `--theme` (pages `tags/<thème>`), puis
   tout ce qui est déjà dans l'index (rafraîchi si `generated` > `--max-age`). Rangs recalculés à chaque
   fois depuis le classement global (pages couleur en cache incluses) ; hors classement → `null`.
-- Pages EDHREC inexistantes (4xx) mémorisées dans le cache (`{"_missing": true}`), pas de retry.
+- `next N` : les N premiers commandants du classement global absents de l'index (pages couleur téléchargées).
+- Pages EDHREC inexistantes (4xx) mémorisées dans le cache (`{"_missing": true}`), pas de retry ;
+  redirections aussi (`{"_redirect": "commanders/boros"}`), sinon le classement hors ligne était incomplet.
+- Le rang affiché est `edhrec_rank` (officiel, page du commandant) ; `rank` = ordre interne de `collect`.
 - Verrou `data/.lock` (fcntl) pour toute écriture de `data/` : collect, rescore, deck.
 - `rescore` conserve `generated` (date des données EDHREC) : il ne doit pas rendre « frais » des données vieilles.
 - Note « constructible » : `build_score()` (Python) et `buildScore()` (index.html) doivent rester
   **identiques** (testé : 0 différence), y compris la pénalité de fiabilité (log10(decks)/log10(1000),
   force 0.5) ajoutée car les commandants peu joués (souvent ceux de `--owned`) avaient des notes flatteuses. Calculée à l'affichage, pas stockée, car les poids sont des préférences.
-- Couverture = somme des % d'utilisation des cartes possédées / somme totale (pondérée).
-  Cœur = utilisation ≥ 30 % (`--core`). Coût = cœur manquant + commandant si non possédé.
+- Couverture = somme des % d'utilisation des **sorts** possédés / somme des sorts (pondérée).
+  Cœur = sorts à utilisation ≥ 30 % (`--core`). Coût = sorts du cœur manquants + commandant si non possédé.
+  Terrains exclus (décision 2026-12-15 : interchangeables, gonflaient couverture et coût) → résumés par
+  `Pool.mana_base()` : terrains non basiques possédés/libres dans l'identité couleur (Scryfall
+  `land`, `basic`, `produced`, `ci` dans le cache). Terrain détecté via Scryfall (repli : catégorie EDHREC).
 - Decks montés : on **marque** les cartes (`in_decks`, `qty_free`) au lieu de les retirer ;
   la « couverture libre » ne compte que les exemplaires disponibles.
 - Correspondance des noms via `norm()` : face avant des cartes recto-verso, minuscules, sans accents.
@@ -61,15 +67,13 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
 
 ## Collection et decks (au 2026-12-15)
 
-- Decks déjà montés : **Kinnan** (va être démonté, ses cartes redeviennent libres),
-  **Sméagol** (BG), **Jodah** (5 couleurs), **Ms. Bumbleflower** (GUW). Ne pas les reproposer.
-  Leurs cartes sont incluses dans `whiteBox.csv` → elles gonflent les scores GUW/BG/5c tant que
-  leurs listes ne sont pas dans `decks/`.
+- Decks **gardés** (exports dans `decks/`, 2026-12-15) : **Ragost** (RW), **Sméagol** (BG),
+  **The Wise Mothman** (precon Fallout, ses cartes ne sont pas dans `whiteBox.csv`).
+- Decks **à recycler** (cartes considérées libres) : Kinnan, Jodah, Ms. Bumbleflower.
+- Les exports ManaBox ont une section `// MAYBEBOARD` : elle est ignorée (hors deck).
 - Rejeté : Toxrill (trop toxique). Nadu est banni en Commander.
-- `tags.json` initialisé le 2026-12-15 : Toxrill = rejete ; Sméagol, Jodah, Ms. Bumbleflower = monte ;
-  Ragost = favori. Kinnan volontairement sans étiquette (va être démonté).
-- Pistes retenues : **Ragost** (RW, possédé, ~54 % de couverture, ~95 € pour compléter le cœur),
-  Jor Kadeen (RW équipements, 48 équipements possédés), Jan Jansen, Frodo Sauron's Bane, Gluntch,
+- `tags.json` : Toxrill = rejete ; Ragost, Sméagol, The Wise Mothman = monte ; Ragost = favori aussi.
+- Pistes retenues : Jor Kadeen (RW équipements, 48 équipements possédés), Jan Jansen, Frodo Sauron's Bane, Gluntch,
   Samwise Gamgee.
 
 ## Idées pas encore faites

@@ -77,6 +77,17 @@ Une barre de progression indique l'avancement, le temps restant estimé et le co
 Avec `-v` / `--verbose`, le résultat de chaque commandant s'affiche en plus au-dessus de la barre
 (couverture, possédées, bracket, coût).
 
+### `next` — scanner la suite du classement
+
+```bash
+python3 moxi.py next          # les 100 commandants suivants pas encore scannés (ex. n°301 à 400)
+python3 moxi.py next 250      # les 250 suivants
+python3 moxi.py next 50 -v    # avec le résultat de chaque commandant
+```
+
+Reprend automatiquement après le dernier commandant scanné dans l'ordre de popularité EDHREC
+(environ 2 700 commandants connus via les pages par couleur). À relancer autant de fois que voulu.
+
 ### `rescore` — après une mise à jour de la collection ou des decks
 
 ```bash
@@ -97,7 +108,7 @@ python3 moxi.py rank --show-rejected                   # les « rejeté » sont 
 python3 moxi.py rank --colors RW                       # identité exacte (W U B R G, ou C)
 python3 moxi.py rank --not-owned --not-built           # commandants que je n'ai pas / pas encore montés
 python3 moxi.py rank --max-bracket 3 --max-cost 100    # casual et pas cher
-python3 moxi.py rank --sort coverage_pct               # aussi : total_cost_eur, coverage_free_pct, owned, core_owned, salt, rank…
+python3 moxi.py rank --sort edhrec_rank                # aussi : coverage_pct, total_cost_eur, coverage_free_pct, owned, core_owned, salt, rank…
 python3 moxi.py rank --skip "Jodah, the Unifier"
 ```
 
@@ -138,7 +149,7 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 ## L'app web
 
 **Liste des commandants**
-- Tri par clic sur les en-têtes : **note**, rang, couverture, possédées, cœur, coût, bracket, salt, decks EDHREC.
+- Tri par clic sur les en-têtes : **note**, rang EDHREC, couverture, possédées, cœur, coût, bracket, salt, decks EDHREC.
 - **Réglages de la note** (panneau dépliable) : poids de la couverture, du coût, du bracket et du salt,
   coût de référence, pénalité « peu de decks ». Conservés dans le navigateur. Filtre « Decks EDHREC min ».
 - Étiquettes affichées à côté du nom ; filtre « Étiquette » et case « afficher les rejetés ».
@@ -167,20 +178,23 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 | Indicateur | Définition |
 |---|---|
 | **% d'utilisation** (`usage_pct`) | part des decks de ce commandant qui jouent la carte (`decks_with_card / decks_possible`) |
-| **Couverture** (`coverage_pct`) | part des cartes conseillées que je possède, **pondérée par leur % d'utilisation** : avoir Sol Ring (90 %) compte bien plus qu'une carte à 5 % |
+| **Couverture** (`coverage_pct`) | part des **sorts** conseillés que je possède, **pondérée par leur % d'utilisation** : avoir Sol Ring (90 %) compte bien plus qu'une carte à 5 %. Les terrains sont exclus (interchangeables) ; `coverage_all_pct` = ancienne valeur, terrains compris |
 | **Couverture libre** (`coverage_free_pct`) | idem, en ne comptant que les cartes dont il reste un exemplaire hors des decks montés |
-| **Cœur** (`core`, `core_owned`) | cartes jouées dans ≥ 30 % des decks : combien j'en ai / combien il y en a |
-| **Coût** (`total_cost_eur`) | prix des cartes du cœur manquantes + prix du commandant si je ne l'ai pas. Les cartes sans prix sont comptées à 0 (`missing_core_unpriced`) |
+| **Cœur** (`core`, `core_owned`) | sorts joués dans ≥ 30 % des decks : combien j'en ai / combien il y en a |
+| **Coût** (`total_cost_eur`) | prix des **sorts** du cœur manquants + prix du commandant si je ne l'ai pas. Les cartes sans prix sont comptées à 0 (`missing_core_unpriced`). Les terrains du cœur manquants sont à part (`missing_core_lands_cost_eur`, hors note) |
+| **Terrains** (`lands_free`, `lands_fixing_free`) | base de mana : mes terrains non basiques **libres** jouables dans les couleurs du commandant (identité couleur incluse, produit au moins une de ses couleurs), **conseillés ou non** ; entre parenthèses ceux qui produisent ≥ 2 de ses couleurs. Aussi : `lands_owned`, `lands_recommended`, `lands_recommended_owned` |
 | **Bracket** | bracket médian des decks EDHREC : 1–2 casual, 3 optimisé, 4 fort, 5 cEDH |
 | **Salt** | score EDHREC de « à quel point ça énerve la table », de 0 à 4 |
 | **Note** (`score`, calculée à l'affichage) | note « constructible » sur 100 = moyenne pondérée de 4 sous-notes : couverture (pleine à 60 %), coût (1 à 0 €, 0 au-delà de 300 €), bracket (1–2 → 1, 3 → 0,7, 4 → 0,3, 5 → 0), salt (1 à 0, 0 à partir de 3). Poids par défaut 50 / 25 / 15 / 10. Utilise la couverture « libre ». Puis **réduite pour les commandants peu joués** (listes EDHREC peu fiables) : × (1 − 0,5 × (1 − fiabilité)), fiabilité = log(decks) / log(1000), plafonnée à 1 → environ −7 % à 400 decks, −17 % à 100, −26 % à 25 |
+| **Rang EDHREC** (`edhrec_rank`) | rang de popularité officiel du commandant sur EDHREC (1 = le plus joué). `rank` est l'ordre interne utilisé par `collect` |
 | **Synergie** | à quel point la carte est plus jouée avec ce commandant que dans les autres decks des mêmes couleurs |
 
 À savoir :
 - Les commandants très populaires ont des listes génériques et longues (250–300 cartes) :
   une couverture de 20–25 % y est normale. Les bons candidats sont ceux qui dépassent 40 %.
 - Les prix sont ceux de l'impression référencée par EDHREC, pas forcément la moins chère.
-- Les terrains de base sont ignorés partout.
+- Les terrains de base sont ignorés partout ; les autres terrains ne comptent que dans « Terrains ».
+- Le premier `rescore` / `collect` après une mise à jour peut compléter le cache Scryfall (quelques minutes, une fois).
 
 ## Format des données (pour réutiliser dans une autre app)
 
@@ -193,7 +207,7 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
   "source": "EDHREC + Scryfall (prix Cardmarket en €)",
   "commanders": [ {
     "rank": 85, "slug": "ragost-deft-gastronaut", "name": "Ragost, Deft Gastronaut",
-    "colors": "RW", "edhrec_decks": 20422, "scryfall_id": "…",
+    "colors": "RW", "edhrec_decks": 20422, "edhrec_rank": 85, "scryfall_id": "…",
     "recommended": 280, "owned": 99, "free": 97,
     "coverage_pct": 54.0, "coverage_free_pct": 52.9,
     "core": 75, "core_owned": 51, "core_in_decks": 0,

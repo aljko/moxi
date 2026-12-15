@@ -41,6 +41,7 @@ UA = {"User-Agent": "moxi-deckhelper/1.0", "Accept": "application/json"}
 BASICS = {"plains", "island", "swamp", "mountain", "forest", "wastes",
           "snow-covered plains", "snow-covered island", "snow-covered swamp",
           "snow-covered mountain", "snow-covered forest"}
+LAND_LISTS = {"Lands", "Utility Lands"}
 SUMMARY_LISTS = {"New Cards", "Top Cards", "High Lift Cards", "High Synergy Cards", "Game Changers"}
 COLOR_PAGES = ["w", "u", "b", "r", "g", "wu", "ub", "br", "rg", "gw", "wb", "ur", "bg", "rw", "gu",
                "wub", "ubr", "brg", "rgw", "gwu", "wbg", "urw", "bgu", "rwb", "gur",
@@ -103,6 +104,8 @@ def fetch_edhrec(path, max_age_days, refresh=False):
     f = os.path.join(CACHE, path.replace("/", "__") + ".json")
     if not refresh and os.path.exists(f) and time.time() - os.path.getmtime(f) < max_age_days * 86400:
         data = read_json(f)
+        if data.get("_redirect"):
+            return fetch_edhrec(data["_redirect"], max_age_days, refresh)
         return None if data.get("_missing") else data
     if max_age_days == OFFLINE and not os.path.exists(f):
         return None
@@ -119,7 +122,8 @@ def fetch_edhrec(path, max_age_days, refresh=False):
         print(f"  ! EDHREC {path}: {e}", file=sys.stderr)
         return read_json(f)  # garde l'ancienne version si elle existe
     time.sleep(0.15)  # rester poli avec EDHREC
-    if "redirect" in data:
+    if "redirect" in data:  # ex. commanders/rw → commanders/boros : on mémorise le lien
+        write_json(f, {"_redirect": data["redirect"].lstrip("/")}, indent=None)
         return fetch_edhrec(data["redirect"].lstrip("/"), max_age_days, refresh)
     write_json(f, data, indent=None)
     return data
@@ -270,11 +274,14 @@ class Scryfall:
 
     def ensure(self, ids, need_type=False):
         stale = [i for i in set(ids) if i and (i not in self.db or time.time() - self.db[i]["t"] > self.max_age
-                                               or (need_type and "cmd" not in self.db[i]))]
+                                                              or (need_type and "land" not in self.db[i]))]
         if self.offline:
-            stale = [i for i in stale if i not in self.db or (need_type and "cmd" not in self.db[i])]
+            stale = [i for i in stale if i not in self.db or (need_type and "land" not in self.db[i])]
+        bar = Progress((len(stale) + 74) // 75, "Scryfall ") if len(stale) > 750 else None
         for k in range(0, len(stale), 75):
             chunk = stale[k:k + 75]
+            if bar:
+                bar.advance()
             try:
                 res = http_json("https://api.scryfall.com/cards/collection",
                                 {"identifiers": [{"id": i} for i in chunk]})
@@ -291,11 +298,18 @@ class Scryfall:
                                     "game_changer": bool(c.get("game_changer")), "name": c.get("name"),
                                     "cmd": (c.get("legalities") or {}).get("commander") == "legal"
                                            and (("Legendary" in tl and "Creature" in tl) or "can be your commander" in text),
+                                    "land": "Land" in tl, "basic": "Basic" in tl,
+                                    "produced": c.get("produced_mana") or [], "ci": c.get("color_identity") or [],
                                     "t": time.time()}
             for nf in res.get("not_found", []):
-                self.db[nf.get("id")] = {"eur": None, "usd": None, "game_changer": False, "cmd": False, "t": time.time()}
+                self.db[nf.get("id")] = {"eur": None, "usd": None, "game_changer": False, "cmd": False,
+                                         "land": False, "basic": False, "produced": [], "ci": [], "t": time.time()}
             self.dirty = True
+            if (k // 75) % 20 == 19:
+                self.save()  # sauvegarde régulière : rien de perdu si on interrompt
             time.sleep(0.1)
+        if bar:
+            bar.close()
 
     def get(self, i):
         return self.db.get(i) or {}
@@ -330,9 +344,15 @@ def read_cards_file(path):
                 out[k] += int(row.get("quantity") or row.get("count") or 1)
                 display.setdefault(k, row["name"])
         else:
+            skip = False  # sections hors deck : maybeboard, sideboard…
             for line in fh:
                 line = line.strip()
-                if not line or line.startswith(("#", "//")) or line.lower().rstrip(":") in ("commander", "deck", "sideboard", "maybeboard"):
+                header = line.lstrip("/#").strip().rstrip(":").lower()
+                if line.startswith(("#", "//")) or header in ("commander", "deck", "sideboard", "maybeboard", "considering"):
+                    if header:
+                        skip = header in ("sideboard", "maybeboard", "considering")
+                    continue
+                if not line or skip:
                     continue
                 m = re.match(r"^(\d+)\s*x?\s+(.+)$", line)
                 qty, name = (int(m.group(1)), m.group(2)) if m else (1, line)
@@ -370,6 +390,8 @@ class Pool:
 
     def __init__(self, args):
         self.owned, self.display = read_cards_file(args.collection)
+        self.ids = collection_ids(args.collection)
+        self._lands = None
         self.decks = load_decks(deck_files(args))
         self.in_decks = defaultdict(list)
         for deck, cards in self.decks.items():
@@ -381,6 +403,29 @@ class Pool:
         q = self.owned.get(k, 0)
         used = sum(d["qty"] for d in self.in_decks.get(k, []))
         return q, max(q - used, 0), self.in_decks.get(k, [])
+
+    def lands(self, scry):
+        """Terrains non basiques de la collection : [{name, qty, free, ci, produced}] (calculé une fois)."""
+        if self._lands is None:
+            scry.ensure(self.ids, need_type=True)
+            seen = {}
+            for i in self.ids:
+                s = scry.get(i)
+                if s.get("land") and not s.get("basic") and s.get("name"):
+                    q, free, _ = self.info(s["name"])
+                    seen[norm(s["name"])] = {"name": s["name"], "qty": q, "free": free,
+                                             "ci": set(s.get("ci") or []), "produced": set(s.get("produced") or [])}
+            self._lands = list(seen.values())
+        return self._lands
+
+    def mana_base(self, colors, scry):
+        """Mes terrains non basiques jouables avec ces couleurs : total, libres, libres qui fixent ≥ 2 couleurs."""
+        want = set(colors) - {"C"}
+        fit = [l for l in self.lands(scry)
+               if l["ci"] <= want and (not want or l["produced"] & want or not l["produced"])]
+        fixing = lambda l: len(l["produced"] & want) >= 2
+        return {"lands_owned": len(fit), "lands_free": sum(l["free"] > 0 for l in fit),
+                "lands_fixing_free": sum(l["free"] > 0 and fixing(l) for l in fit) if len(want) >= 2 else None}
 
     def deck_with_commander(self, name):
         k = norm(name)
@@ -485,22 +530,29 @@ def analyse(slug, pool, scry, args, max_age=None):
             if c.get("synergy") is not None:
                 e["synergy_pct"] = round(c["synergy"] * 100, 1)
 
-    scry.ensure([e["scryfall_id"] for e in cards.values()])
+    scry.ensure([e["scryfall_id"] for e in cards.values()], need_type=True)
     for e in cards.values():
         e["category"] = e["category"] or "Top Cards"
         q, free, where = pool.info(e["name"])
         s = scry.get(e["scryfall_id"])
         e.update(owned=q > 0, qty_owned=q, qty_free=free, in_decks=where,
-                 price_eur=s.get("eur"), price_usd=s.get("usd"), game_changer=s.get("game_changer", False))
+                 price_eur=s.get("eur"), price_usd=s.get("usd"), game_changer=s.get("game_changer", False),
+                 land=s["land"] if "land" in s else e["category"] in LAND_LISTS)
         if q:
             e["owned_as"] = pool.display.get(norm(e["name"]))
     lst = sorted(cards.values(), key=lambda e: -e["usage_pct"])
 
     name = card.get("name") or slug
     core_min = args.core * 100
-    total = sum(e["usage_pct"] for e in lst) or 1
-    core = [e for e in lst if e["usage_pct"] >= core_min]
+    # Les terrains sont interchangeables : couverture, cœur et coût portent sur les SORTS ;
+    # les terrains sont résumés à part (base de mana).
+    spells = [e for e in lst if not e["land"]]
+    lands = [e for e in lst if e["land"]]
+    total = sum(e["usage_pct"] for e in spells) or 1
+    total_all = sum(e["usage_pct"] for e in lst) or 1
+    core = [e for e in spells if e["usage_pct"] >= core_min]
     missing_core = [e for e in core if not e["owned"]]
+    core_lands_missing = [e for e in lands if e["usage_pct"] >= core_min and not e["owned"]]
     cmd_q, cmd_free, _ = pool.info(name)
     cmd_price = ((card.get("prices") or {}).get("cardmarket") or {}).get("price")
     gcs = [e for e in lst if e["game_changer"]]
@@ -509,11 +561,16 @@ def analyse(slug, pool, scry, args, max_age=None):
         "slug": slug, "name": name,
         "colors": "".join(card.get("color_identity") or []) or "C",
         "edhrec_decks": card.get("num_decks") or 0,
-        "recommended": len(lst),
-        "owned": sum(e["owned"] for e in lst),
-        "free": sum(e["qty_free"] > 0 for e in lst),
-        "coverage_pct": pct([e for e in lst if e["owned"]]),
-        "coverage_free_pct": pct([e for e in lst if e["qty_free"] > 0]),
+        "edhrec_rank": card.get("rank"),  # rang officiel EDHREC (popularité)
+        "recommended": len(spells),
+        "owned": sum(e["owned"] for e in spells),
+        "free": sum(e["qty_free"] > 0 for e in spells),
+        "coverage_pct": pct([e for e in spells if e["owned"]]),
+        "coverage_free_pct": pct([e for e in spells if e["qty_free"] > 0]),
+        "coverage_all_pct": round(sum(e["usage_pct"] for e in lst if e["owned"]) / total_all * 100, 1),
+        "lands_recommended": len(lands),
+        "lands_recommended_owned": sum(e["owned"] for e in lands),
+        "missing_core_lands_cost_eur": round(sum(e["price_eur"] or 0 for e in core_lands_missing), 2),
         "core": len(core),
         "core_owned": len(core) - len(missing_core),
         "core_in_decks": sum(e["owned"] and not e["qty_free"] for e in core),
@@ -530,6 +587,7 @@ def analyse(slug, pool, scry, args, max_age=None):
         "themes": [t["value"] for t in (page.get("tag_counts") or [])[:6]],
         "scryfall_id": card.get("id"),
     }
+    summary.update(pool.mana_base(summary["colors"], scry))
     summary["total_cost_eur"] = round(summary["missing_core_cost_eur"]
                                       + (0 if cmd_q or not cmd_price else cmd_price), 2)
     return summary, lst
@@ -575,7 +633,7 @@ def _collect(args):
     previous = {c["slug"]: c for c in load_index().get("commanders", [])}
 
     # 1. classement global → rangs (les pages déjà en cache servent aussi au-delà du top demandé)
-    ranking = popular_commanders(args, color_pages=args.top > 100)
+    ranking = popular_commanders(args, color_pages=args.top > 100 or bool(getattr(args, "next", 0)))
     rank_of = {c["slug"]: i for i, c in enumerate(ranking, 1)}
 
     # 2. candidats : top N + sources supplémentaires + tout ce qui est déjà enregistré (pour le rafraîchir)
@@ -591,6 +649,14 @@ def _collect(args):
         return n
 
     add(ranking[: args.top], "top")
+    if getattr(args, "next", 0):
+        nxt = [c for c in ranking if c["slug"] not in previous][: args.next]
+        if nxt:
+            first, last = rank_of[nxt[0]["slug"]], rank_of[nxt[-1]["slug"]]
+            print(f"Suite du classement : {len(nxt)} commandants non scannés, du n°{first} au n°{last}.", file=sys.stderr)
+        else:
+            print(f"Tous les {len(ranking)} commandants du classement connu sont déjà scannés.", file=sys.stderr)
+        add(nxt, "suite")
     for col in args.colors or []:
         print(f"Couleurs {col.upper()} : {add(color_commanders(col, args), 'couleurs')} commandant(s) en plus", file=sys.stderr)
     for th in args.theme or []:
@@ -651,6 +717,12 @@ def _collect(args):
           file=sys.stderr)
 
 
+def cmd_next(args):
+    """Scanne les N commandants suivants du classement EDHREC qui ne sont pas encore enregistrés."""
+    args.top, args.colors, args.theme, args.owned, args.force = 0, None, None, False, False
+    cmd_collect(args)
+
+
 def cmd_rescore(args):
     with Lock():
         _rescore(args)
@@ -664,16 +736,26 @@ def _rescore(args):
     if not old:
         sys.exit("Rien à recalculer : lance d'abord  python3 moxi.py collect")
     done, t0 = {}, time.time()
+    # une seule passe Scryfall pour toutes les cartes (plutôt que commandant par commandant)
+    ids = set(pool.ids)
     for c in old:
+        d = read_json(os.path.join(DATA, "commanders", f"{c['slug']}.json"), {})
+        ids.update(e.get("scryfall_id") for e in d.get("cards", []))
+    scry.ensure([i for i in ids if i], need_type=True)
+    scry.save()
+    bar = Progress(len(old), "Recalcul ")
+    for c in old:
+        bar.advance()
         res = analyse(c["slug"], pool, scry, args, max_age=OFFLINE)
         if not res:
-            print(f"  ! {c['name']} : page EDHREC absente du cache, conservé tel quel", file=sys.stderr)
+            bar.log(f"  ! {c['name']} : page EDHREC absente du cache, conservé tel quel")
             done[c["slug"]] = c
             continue
         summary, cards = res
         old_gen = c.get("generated") or read_json(os.path.join(DATA, "commanders", f"{c['slug']}.json"), {}).get("generated")
         save_commander(summary, cards, c.get("rank"), generated=old_gen)
         done[c["slug"]] = summary
+    bar.close()
     scry.save()
     save_index(done, pool, args)
     print(f"{len(done)} commandants recalculés en {time.time() - t0:.1f}s "
@@ -706,26 +788,29 @@ def cmd_rank(args):
 
     rows = [dict(c, score=build_score(c, w, args.cost_ref, strength=args.reliability))
             for c in index["commanders"] if keep(c) and (c.get("edhrec_decks") or 0) >= args.min_decks]
-    asc = args.sort in ("total_cost_eur", "rank", "salt")  # plus petit = mieux ; sinon plus grand = mieux
+    asc = args.sort in ("total_cost_eur", "rank", "edhrec_rank", "salt")  # plus petit = mieux
     rows.sort(key=lambda r: (r.get(args.sort) is None, (r.get(args.sort) or 0) * (1 if asc else -1)))
     col = index.get("collection", {})
     hidden = sum(1 for c in index["commanders"] if "rejete" in tags.get(c["slug"], []))
     print(f"Données du {index['generated']} — {col.get('file')} ({col.get('cards')} cartes)"
           + (f", decks : {', '.join(col.get('decks', {}))}" if col.get("decks") else "")
           + (f" · {hidden} rejeté(s) masqué(s)" if hidden and not args.show_rejected else ""))
-    print(f"\n{'Note':>4}  {'Rang':>5}  {'Couv.':>6} {'Libre':>6}  {'Possédées':>9}  {'Cœur':>7}  {'Coût':>8}  B  Salt  {'Coul.':<6} Commandant")
+    print(f"\n{'Note':>4}  {'EDHREC':>6}  {'Couv.':>6} {'Libre':>6}  {'Possédées':>9}  {'Cœur':>7}  {'Coût':>8}  {'Terr.':>5}  B  Salt  {'Coul.':<6} Commandant")
     for r in rows[: args.top]:
         marks = (" ★ possédé" if r.get("have_commander") else "") \
             + (f" ▣ {r['built_deck']}" if r.get("built_deck") else "") \
             + "".join(f" [{TAGS.get(t, t)}]" for t in tags.get(r["slug"], []))
         salt = f"{r['salt']:.1f}" if r.get("salt") is not None else "  ?"
-        print(f"{r['score']:>4}  {r.get('rank') or '–':>5}  {r['coverage_pct']:>5}% {r.get('coverage_free_pct', r['coverage_pct']):>5}%  "
+        print(f"{r['score']:>4}  {'#' + str(r['edhrec_rank']) if r.get('edhrec_rank') else '–':>6}  {r['coverage_pct']:>5}% {r.get('coverage_free_pct', r['coverage_pct']):>5}%  "
               f"{r['owned']:>4}/{r['recommended']:<4}  {r['core_owned']:>3}/{r['core']:<3}  "
-              f"{r.get('total_cost_eur', 0):>7.2f}€  {r.get('bracket') or '?'}  {salt:>4}  {r['colors']:<6} {r['name']}{marks}")
+              f"{r.get('total_cost_eur', 0):>7.2f}€  {r.get('lands_free', '?'):>5}  {r.get('bracket') or '?'}  {salt:>4}  {r['colors']:<6} {r['name']}{marks}")
     print(f"\nNote   = note « constructible » /100 : couverture {w['coverage']:g}, coût {w['cost']:g}, "
           f"bracket {w['bracket']:g}, salt {w['salt']:g} (--weights), réduite si < {RELIABLE_DECKS} decks "
           f"EDHREC (force {args.reliability:g}, --reliability)."
           f"\nCouv.  = part des cartes conseillées possédées, pondérée par leur % d'utilisation ; Libre = hors decks montés."
+          f"\nCouverture, possédées, cœur et coût portent sur les sorts ; les terrains sont interchangeables."
+          f"\nTerr.  = mes terrains non basiques libres jouables dans ces couleurs (base de mana)."
+          f"\nEDHREC = rang de popularité officiel sur EDHREC."
           f"\nCœur   = cartes jouées dans ≥{index['core_threshold_pct']}% des decks.  "
           f"Coût = cœur manquant + commandant (Cardmarket).  B = bracket typique.")
 
@@ -786,12 +871,16 @@ def cmd_deck(args):
             save_index(done, pool, args)
             d = read_json(path)
 
-    print(f"# {d['name']} [{d['colors']}] — {d['edhrec_decks']} decks EDHREC · bracket typique {d.get('bracket') or '?'}"
+    print(f"# {d['name']} [{d['colors']}] — #{d.get('edhrec_rank') or '?'} sur EDHREC, {d['edhrec_decks']} decks · bracket typique {d.get('bracket') or '?'}"
           f" · salt {d.get('salt')}")
     print(f"Couverture {d['coverage_pct']}% (libre {d.get('coverage_free_pct')}%) · {d['owned']}/{d['recommended']} possédées · "
           f"cœur {d['core_owned']}/{d['core']} · commandant {'possédé' if d['have_commander'] else 'À ACHETER'}"
           + (f" · déjà monté : {d['built_deck']}" if d.get("built_deck") else ""))
-    print(f"Coût pour compléter le cœur : {d.get('missing_core_cost_eur', 0):.2f}€"
+    fx = f", dont {d['lands_fixing_free']} qui fixent ≥ 2 couleurs" if d.get("lands_fixing_free") is not None else ""
+    print(f"Base de mana : {d.get('lands_free', '?')} terrains non basiques libres dans ces couleurs{fx} · "
+          f"terrains conseillés possédés {d.get('lands_recommended_owned', '?')}/{d.get('lands_recommended', '?')}"
+          + (f" · terrains du cœur manquants {d['missing_core_lands_cost_eur']:.2f}€ (hors note)" if d.get("missing_core_lands_cost_eur") else ""))
+    print(f"Coût pour compléter le cœur (sorts) : {d.get('missing_core_cost_eur', 0):.2f}€"
           + (f" (+ {d['missing_core_unpriced']} sans prix)" if d.get("missing_core_unpriced") else "")
           + ("" if d["have_commander"] else f" · commandant {d.get('commander_price_eur') or '?'}€")
           + f" · Game Changers conseillés : {d.get('game_changers', 0)}")
@@ -893,6 +982,11 @@ def main():
     c.add_argument("--owned", action="store_true", help="ajouter tous les commandants possibles de ma collection")
     c.set_defaults(func=cmd_collect)
 
+    nx = sub.add_parser("next", help="scanner les N commandants suivants du classement (défaut 100)")
+    nx.add_argument("next", nargs="?", type=int, default=100, metavar="N")
+    nx.add_argument("-v", "--verbose", action="store_true", help="afficher le résultat de chaque commandant")
+    nx.set_defaults(func=cmd_next)
+
     rs = sub.add_parser("rescore", help="recalculer après un nouvel export de collection ou de decks (hors ligne)")
     rs.add_argument("--prices", action="store_true", help="rafraîchir aussi les prix Scryfall périmés")
     rs.set_defaults(func=cmd_rescore)
@@ -902,7 +996,7 @@ def main():
     r.add_argument("--top", type=int, default=40)
     r.add_argument("--sort", default="score",
                    choices=["score", "coverage_pct", "coverage_free_pct", "owned", "core_owned", "edhrec_decks",
-                            "total_cost_eur", "rank", "salt"])
+                            "edhrec_rank", "total_cost_eur", "rank", "salt"])
     r.add_argument("--weights", metavar="C,P,B,S",
                    help="poids de la note : couverture,coût,bracket,salt (défaut 50,25,15,10)")
     r.add_argument("--cost-ref", type=float, default=COST_REF, help=f"coût (€) qui vaut 0 dans la note (défaut {COST_REF})")
