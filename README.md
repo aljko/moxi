@@ -150,33 +150,36 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 ## L'app web
 
 **Liste des commandants**
-- Infobulle au survol de chaque en-tête de colonne : définition de l'indicateur.
-- Tri par clic sur les en-têtes : **note**, rang EDHREC, couverture, possédées, cœur, coût, bracket, salt, decks EDHREC.
-- **Réglages de la note** (panneau dépliable) : poids de la couverture, du coût, du bracket et du salt,
-  coût de référence, pénalité « peu de decks ». Conservés dans le navigateur. Filtre « Decks EDHREC min ».
-- Case **« mes decks seulement »** : les commandants de tes decks montés (pour suivre leur évolution).
-- Bouton **« ★ Favoris »** : n'affiche que les favoris. L'étoile à gauche de chaque note ajoute ou retire
-  un favori d'un clic (enregistré dans `tags.json`, sans ouvrir la page du commandant).
-- Étiquettes affichées à côté du nom ; filtre « Étiquette » et case « afficher les rejetés ».
-- Filtres : recherche par nom, pastilles de couleurs (option « couleurs exactes »),
-  « commandants que je n'ai pas », « masquer mes decks montés », bracket min et max, coût max,
-  decks EDHREC min, « couverture libre » (ignore les cartes déjà prises par un deck monté).
+- **Barre de recherche** (raccourci `/`) et **symboles de mana** cliquables pour filtrer par couleurs
+  (« exactes » = exactement ces couleurs, sinon au moins ces couleurs).
+- **Sélections prêtes à l'emploi** : Tous, ★ Favoris, Mes decks, Casual pas cher (bracket ≤ 3, ≤ 50 €,
+  sans mes decks), Moins de 50 €, À découvrir (commandants que je n'ai pas, ≥ 200 decks).
+- **☰ Filtres** : commandant possédé ou non, mes decks montés (afficher / masquer / seulement eux),
+  bracket min–max, coût max, decks EDHREC min, étiquette, couverture « libre », rejetés.
+- **Filtres actifs** affichés en étiquettes, retirables d'un clic (×), et bouton « Réinitialiser ».
+- **Les filtres et le tri sont dans l'adresse** (`#/?colors=RW&maxBk=3…`) : conservés au rechargement,
+  et une vue peut être mise en favori dans le navigateur.
+- **⚙ Note** : poids de la note « constructible » (couverture, coût, bracket, salt, pénalité « peu de decks »,
+  coût de référence), conservés dans le navigateur.
+- **▦ Colonnes** : par défaut Note, Commandant (avec miniature de l'illustration), Couleurs, Couverture,
+  Coût, Bracket ; Rang EDHREC, Possédées, Cœur, Terrains, Salt et Decks EDHREC en option.
+  Infobulle sur chaque en-tête. Tri par clic sur l'en-tête.
+- **★** à gauche de la note : ajoute / retire un favori sans ouvrir la page.
+- Affichage par 100 lignes (« Afficher 100 de plus », « Tout afficher »).
 - Survol d'un nom : image de la carte. Clic : page du commandant.
-- Marqueurs : **★ possédé** (j'ai la carte du commandant), **▣ nom** (deck déjà monté).
 
 **Page d'un commandant**
-- Boutons d'étiquettes : ★ favori, à tester, monté, rejeté (enregistrés dans `tags.json`).
-- Chiffres clés : note constructible, couverture, cartes possédées, cœur, coût pour compléter, bracket typique
-  (avec la répartition des decks EDHREC), nombre de Game Changers, thèmes, salt.
-- Toutes les cartes conseillées, groupées par catégorie, avec :
+- **Bandeau** avec l'illustration, la carte, le rang EDHREC, le salt, la possession, le deck monté, les thèmes,
+  les boutons d'étiquettes (★ favori, à tester, monté, rejeté) et les actions (copier mes cartes,
+  copier les manquantes, EDHREC ↗). `Échap` revient à la liste avec ses filtres.
+- **Tuiles colorées** (vert / orange / rouge) : note, couverture, cœur, coût, terrains, bracket
+  (avec la répartition des decks), Game Changers.
+- **Cartes** en **liste** ou en **images** (les manquantes en gris, avec leur prix ; ✓ possédée,
+  ▣ prise par un deck), par catégorie dans l'ordre d'EDHREC, **catégories repliables**.
   - ● possédée et libre · ◐ possédée mais tous les exemplaires sont dans des decks · ○ manquante
-  - le **% d'utilisation** avec ce commandant (barre verte si possédée, rouge sinon ;
-    le survol donne les chiffres bruts « decks qui la jouent / decks possibles »)
-  - le prix Cardmarket, la synergie, le badge **GC** (Game Changer), les decks qui l'utilisent.
+  - % d'utilisation avec ce commandant, prix Cardmarket, synergie, badge **GC** (Game Changer).
 - Filtres : Toutes / Possédées / Libres / Dans mes decks / Manquantes, utilisation minimum,
-  tri (utilisation, synergie, prix, nom), « sans Game Changers ».
-- Boutons : copier mes cartes (liste), copier les manquantes (selon les filtres, avec le total en €),
-  lien vers la page EDHREC.
+  tri (utilisation, synergie, prix, nom), sans Game Changers.
 
 ## Comment lire les chiffres
 

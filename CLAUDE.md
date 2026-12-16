@@ -13,6 +13,10 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
 - `moxi.py` : un seul fichier Python, **bibliothèque standard uniquement** (pas de pip).
   Sous-commandes `collect`, `next`, `rescore`, `rank`, `deck`, `tag`, `serve`.
 - `index.html` : app web en un seul fichier, JS vanilla, sans build ni dépendance. Lit `data/` via `fetch`.
+  Filtres et tri dans l'adresse (`#/?colors=RW&maxBk=3`). Images en lien direct
+  `cards.scryfall.io/<version>/front/<a>/<b>/<id>.jpg` (pas l'API : limite ~10 req/s, la vue Images en
+  charge ~280 d'un coup), repli sur l'API si l'image est introuvable. Tests sans navigateur possibles
+  avec jsdom (vraies données, clics simulés).
 - `whiteBox.csv` : collection (export ManaBox, ~2 560 cartes, impressions FR, prix EUR).
 - `decks/` : exports ManaBox des decks montés (`.csv` ou `.txt`) ; nom de fichier = nom du deck.
 - `data/` (sortie, régénérable) et `cache/` (EDHREC + Scryfall, 7 jours).
