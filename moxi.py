@@ -66,6 +66,15 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def local_time(iso):
+    """'2026-12-15T15:57:14Z' (UTC, stocké) → '15/12/2026 16:57' (heure locale, affichée)."""
+    try:
+        t = datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return t.astimezone().strftime("%d/%m/%Y %H:%M")
+    except (TypeError, ValueError):
+        return iso or "?"
+
+
 def write_json(path, obj, indent=1):
     """Écriture atomique : un arrêt brutal ne laisse jamais un fichier à moitié écrit."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -792,7 +801,7 @@ def cmd_rank(args):
     rows.sort(key=lambda r: (r.get(args.sort) is None, (r.get(args.sort) or 0) * (1 if asc else -1)))
     col = index.get("collection", {})
     hidden = sum(1 for c in index["commanders"] if "rejete" in tags.get(c["slug"], []))
-    print(f"Données du {index['generated']} — {col.get('file')} ({col.get('cards')} cartes)"
+    print(f"Données du {local_time(index['generated'])} — {col.get('file')} ({col.get('cards')} cartes)"
           + (f", decks : {', '.join(col.get('decks', {}))}" if col.get("decks") else "")
           + (f" · {hidden} rejeté(s) masqué(s)" if hidden and not args.show_rejected else ""))
     print(f"\n{'Note':>4}  {'EDHREC':>6}  {'Couv.':>6} {'Libre':>6}  {'Possédées':>9}  {'Cœur':>7}  {'Coût':>8}  {'Terr.':>5}  B  Salt  {'Coul.':<6} Commandant")

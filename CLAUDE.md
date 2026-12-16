@@ -71,8 +71,8 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
   **The Wise Mothman** (precon Fallout, ses cartes ne sont pas dans `whiteBox.csv`).
 - Decks **à recycler** (cartes considérées libres) : Kinnan, Jodah, Ms. Bumbleflower.
 - Les exports ManaBox ont une section `// MAYBEBOARD` : elle est ignorée (hors deck).
-- Rejeté : Toxrill (trop toxique). Nadu est banni en Commander.
-- `tags.json` : Toxrill = rejete ; Ragost, Sméagol, The Wise Mothman = monte ; Ragost = favori aussi.
+- Aucun commandant rejeté (choix du 2026-12-16 : Toxrill retiré des « rejete »). Nadu est banni en Commander.
+- `tags.json` : Ragost, Sméagol, The Wise Mothman = monte ; Ragost = favori aussi. Aucun « rejete ».
 - Pistes retenues : Jor Kadeen (RW équipements, 48 équipements possédés), Jan Jansen, Frodo Sauron's Bane, Gluntch,
   Samwise Gamgee.
 
