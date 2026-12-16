@@ -24,7 +24,7 @@ python3 moxi.py serve            # → http://127.0.0.1:8765
 | Chemin | Rôle |
 |---|---|
 | `whiteBox.csv` | collection, export CSV ManaBox (colonnes `Name`, `Quantity`, `Scryfall ID`…) |
-| `decks/*.csv`, `decks/*.txt` | decks déjà montés (exports ManaBox). Nom du fichier = nom du deck |
+| `decks/*.csv`, `decks/*.txt` | decks déjà montés (exports ManaBox). Nom du fichier = nom du deck. Le commandant est lu dans la section `// COMMANDER` des exports texte, et toujours suivi par `collect`, `next` et `rescore` |
 | `tags.json` | mes étiquettes (favori, à tester, monté, rejeté) — **à garder**, ce n'est pas régénérable |
 | `data/index.json` | résumé de tous les commandants analysés (lu par l'app) |
 | `data/commanders/<slug>.json` | détail carte par carte d'un commandant |
@@ -108,6 +108,7 @@ python3 moxi.py rank --show-rejected                   # les « rejeté » sont 
 python3 moxi.py rank --colors RW                       # identité exacte (W U B R G, ou C)
 python3 moxi.py rank --not-owned --not-built           # commandants que je n'ai pas / pas encore montés
 python3 moxi.py rank --max-bracket 3 --max-cost 100    # casual et pas cher
+python3 moxi.py rank --min-bracket 3 --max-bracket 4   # decks optimisés à forts
 python3 moxi.py rank --sort edhrec_rank                # aussi : coverage_pct, total_cost_eur, coverage_free_pct, owned, core_owned, salt, rank…
 python3 moxi.py rank --skip "Jodah, the Unifier"
 ```
@@ -149,13 +150,17 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 ## L'app web
 
 **Liste des commandants**
+- Infobulle au survol de chaque en-tête de colonne : définition de l'indicateur.
 - Tri par clic sur les en-têtes : **note**, rang EDHREC, couverture, possédées, cœur, coût, bracket, salt, decks EDHREC.
 - **Réglages de la note** (panneau dépliable) : poids de la couverture, du coût, du bracket et du salt,
   coût de référence, pénalité « peu de decks ». Conservés dans le navigateur. Filtre « Decks EDHREC min ».
+- Case **« mes decks seulement »** : les commandants de tes decks montés (pour suivre leur évolution).
+- Bouton **« ★ Favoris »** : n'affiche que les favoris. L'étoile à gauche de chaque note ajoute ou retire
+  un favori d'un clic (enregistré dans `tags.json`, sans ouvrir la page du commandant).
 - Étiquettes affichées à côté du nom ; filtre « Étiquette » et case « afficher les rejetés ».
 - Filtres : recherche par nom, pastilles de couleurs (option « couleurs exactes »),
-  « commandants que je n'ai pas », « masquer mes decks montés », bracket max, coût max,
-  « couverture libre » (ignore les cartes déjà prises par un deck monté).
+  « commandants que je n'ai pas », « masquer mes decks montés », bracket min et max, coût max,
+  decks EDHREC min, « couverture libre » (ignore les cartes déjà prises par un deck monté).
 - Survol d'un nom : image de la carte. Clic : page du commandant.
 - Marqueurs : **★ possédé** (j'ai la carte du commandant), **▣ nom** (deck déjà monté).
 

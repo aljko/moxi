@@ -32,6 +32,7 @@
   th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; cursor: pointer; position: sticky; top: 53px; background: var(--bg); }
   th.sorted { color: var(--accent); }
+  th.tip { text-decoration: underline dotted #fff3; text-underline-offset: 4px; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   tbody tr { cursor: pointer; }
   tbody tr:hover { background: var(--panel); }
@@ -83,6 +84,10 @@
   details.weights summary { cursor: pointer; color: var(--muted); }
   details.weights .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 22px; margin-top: 10px; }
   details.weights label { justify-content: space-between; }
+  .favstar { cursor: pointer; color: #555; font-size: 15px; padding: 0 2px; }
+  .favstar:hover { color: var(--accent); }
+  .favstar.on { color: var(--accent); }
+  .favbtn.on { background: var(--accent); color: #111; border-color: var(--accent); }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #111; padding: 8px 16px; border-radius: 6px; display: none; }
   @media (max-width: 700px) { .head { grid-template-columns: 1fr; } .bar-cell { display: none; } }
 </style>
@@ -108,7 +113,7 @@ const BK_COLORS = { 1: "#3f8f5c", 2: "#5fb37a", 3: "#d9c441", 4: "#e08a3c", 5: "
 
 let index = null;
 const cache = {};
-const state = { q: "", colors: new Set(), exact: false, notOwned: false, notBuilt: false, maxBracket: 5, maxCost: "", useFree: false,
+const state = { q: "", colors: new Set(), exact: false, notOwned: false, notBuilt: false, onlyMine: false, onlyFav: false, minBracket: 1, maxBracket: 5, maxCost: "", useFree: false,
                 tag: "", showRejected: false, minDecks: "", sort: "score", dir: -1 };
 const TAGS = { favori: "★ favori", "a-tester": "à tester", monte: "monté", rejete: "rejeté" };
 let tags = {};          // {slug: ["favori", …]} — fichier tags.json, partagé avec la CLI
@@ -132,6 +137,7 @@ function buildScore(c) {
   return Math.round(raw * (1 - W.reliability / 100 * (1 - reliability(c))));
 }
 const scoreBadge = n => `<span class="score" style="background:hsl(${Math.round(n * 1.2)},55%,52%)">${n}</span>`;
+const favCount = () => Object.values(tags).filter(t => t.includes("favori")).length;
 const tagChips = slug => (tags[slug] || []).map(t => `<span class="tg tg-${t}">${TAGS[t] || t}</span>`).join("");
 
 async function saveTags(slug, list) {
@@ -174,6 +180,7 @@ async function boot() {
 }
 
 function route() {
+  hidePreview();  // le nom survolé disparaît avec la page : son « mouseleave » n'arrivera jamais
   const m = location.hash.match(/^#\/c\/(.+)$/);
   m ? showDeck(decodeURIComponent(m[1])) : showList();
 }
@@ -188,8 +195,11 @@ function showList() {
       <label><input type="checkbox" id="exact" ${state.exact ? "checked" : ""}> couleurs exactes</label>
       <label><input type="checkbox" id="notowned" ${state.notOwned ? "checked" : ""}> commandants que je n'ai pas</label>
       <label><input type="checkbox" id="notbuilt" ${state.notBuilt ? "checked" : ""}> masquer mes decks montés</label>
+      <label title="Les commandants de tes decks (dossier decks/) et ceux étiquetés « monté »"><input type="checkbox" id="onlymine" ${state.onlyMine ? "checked" : ""}> <b>mes decks seulement</b></label>
+      <button class="btn favbtn ${state.onlyFav ? "on" : ""}" id="onlyfav" title="N'afficher que les commandants étiquetés « favori » (clique l'étoile d'une ligne pour en ajouter)">★ Favoris${favCount() ? ` (${favCount()})` : ""}</button>
     </div>
     <div class="bar">
+      <label>Bracket min <select id="minbk">${[1,2,3,4,5].map(b => `<option ${state.minBracket == b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
       <label>Bracket max <select id="maxbk">${[1,2,3,4,5].map(b => `<option ${state.maxBracket == b ? "selected" : ""}>${b}</option>`).join("")}</select></label>
       <label title="Ignorer les commandants trop peu joués">Decks EDHREC min <input type="number" id="mindecks" min="0" step="50" placeholder="0" value="${state.minDecks}"></label>
       <label>Coût max <input type="number" id="maxcost" min="0" step="10" placeholder="€" value="${state.maxCost}"> €</label>
@@ -213,7 +223,7 @@ function showList() {
     </details>
     <table>
       <thead><tr>
-        ${th("score", "Note", true)}${th("edhrec_rank", "Rang EDHREC", true)}${th("name", "Commandant")}<th>Couleurs</th>
+        ${th("score", "Note", true)}${th("edhrec_rank", "Rang EDHREC", true)}${th("name", "Commandant")}<th class="tip" title="${esc(TIPS.colors)}">Couleurs</th>
         ${th(covKey(), state.useFree ? "Couv. libre" : "Couverture", true)}<th class="bar-cell"></th>
         ${th("owned", "Possédées", true)}${th("core_owned", "Cœur", true)}${th("total_cost_eur", "Coût", true)}${th("lands_free", "Terrains", true)}${th("bracket", "Bracket", true)}${th("salt", "Salt", true)}${th("edhrec_decks", "Decks EDHREC", true)}
       </tr></thead>
@@ -232,6 +242,9 @@ function showList() {
   document.getElementById("exact").onchange = e => { state.exact = e.target.checked; renderRows(); };
   document.getElementById("notowned").onchange = e => { state.notOwned = e.target.checked; renderRows(); };
   document.getElementById("notbuilt").onchange = e => { state.notBuilt = e.target.checked; renderRows(); };
+  document.getElementById("onlymine").onchange = e => { state.onlyMine = e.target.checked; renderRows(); };
+  document.getElementById("onlyfav").onclick = e => { state.onlyFav = !state.onlyFav; e.currentTarget.classList.toggle("on", state.onlyFav); renderRows(); };
+  document.getElementById("minbk").onchange = e => { state.minBracket = +e.target.value; renderRows(); };
   document.getElementById("maxbk").onchange = e => { state.maxBracket = +e.target.value; renderRows(); };
   document.getElementById("maxcost").oninput = e => { state.maxCost = e.target.value; renderRows(); };
   document.getElementById("mindecks").oninput = e => { state.minDecks = e.target.value; renderRows(); };
@@ -262,9 +275,27 @@ function showList() {
 }
 
 const covKey = () => state.useFree ? "coverage_free_pct" : "coverage_pct";
+/* Infobulles des en-têtes de colonnes */
+const TIPS = {
+  score: "Note « constructible » sur 100 : couverture, coût, bracket et salt pondérés (réglables dans le panneau), réduite si le commandant est joué dans moins de 1 000 decks EDHREC.",
+  edhrec_rank: "Rang de popularité officiel sur EDHREC (#1 = le commandant le plus joué).",
+  name: "★ possédé : tu as la carte du commandant. ▣ : deck déjà monté. Survole le nom pour voir la carte, clique pour le détail.",
+  colors: "Identité couleur du commandant : W blanc, U bleu, B noir, R rouge, G vert.",
+  coverage_pct: "Part des sorts conseillés par EDHREC que tu possèdes, pondérée par leur % d'utilisation (Sol Ring à 90 % compte plus qu'une carte à 5 %). Terrains exclus.",
+  coverage_free_pct: "Comme la couverture, mais sans les cartes dont tous les exemplaires sont déjà dans un de tes decks montés.",
+  owned: "Nombre de sorts conseillés que tu possèdes / nombre de sorts conseillés par EDHREC.",
+  core_owned: "Cœur du deck : sorts joués dans au moins 30 % des decks de ce commandant. Possédés / total.",
+  total_cost_eur: "Prix (Cardmarket) des sorts du cœur qui te manquent, + le commandant si tu ne l'as pas. Terrains non comptés.",
+  lands_free: "Base de mana : tes terrains non basiques libres jouables dans ces couleurs (conseillés ou non). Entre parenthèses : ceux qui produisent au moins 2 de ses couleurs.",
+  bracket: "Niveau de puissance médian des decks EDHREC : 1–2 casual, 3 optimisé, 4 fort, 5 cEDH.",
+  salt: "Score « salt » EDHREC, de 0 à 4 : à quel point ce commandant agace la table (médiane ≈ 0,4).",
+  edhrec_decks: "Nombre de decks enregistrés sur EDHREC pour ce commandant. Peu de decks = liste conseillée moins fiable.",
+};
+
 function th(k, label, num) {
   const on = state.sort === k;
-  return `<th data-k="${k}" class="${num ? "num" : ""} ${on ? "sorted" : ""}">${label}${on ? (state.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const tip = TIPS[k] ? ` title="${esc(TIPS[k])}"` : "";
+  return `<th data-k="${k}"${tip} class="${num ? "num" : ""} ${on ? "sorted" : ""} ${tip ? "tip" : ""}">${label}${on ? (state.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
 }
 
 function renderRows() {
@@ -273,10 +304,14 @@ function renderRows() {
     if (q && !c.name.toLowerCase().includes(q)) return false;
     if (state.notOwned && c.have_commander) return false;
     const t = tags[c.slug] || [];
-    if (state.notBuilt && (c.built_deck || t.includes("monte"))) return false;
+    const mine = c.built_deck || t.includes("monte");
+    if (state.notBuilt && mine) return false;
+    if (state.onlyMine && !mine) return false;
+    if (state.onlyFav && !t.includes("favori")) return false;
     if (!state.showRejected && t.includes("rejete") && state.tag !== "rejete") return false;
     if (state.tag && !t.includes(state.tag)) return false;
     if ((c.bracket ?? 0) > state.maxBracket) return false;
+    if (state.minBracket > 1 && (c.bracket ?? 0) < state.minBracket) return false;  // bracket inconnu : masqué dès qu'un minimum est choisi
     if (state.maxCost !== "" && (c.total_cost_eur ?? 0) > +state.maxCost) return false;
     if (state.minDecks !== "" && (c.edhrec_decks ?? 0) < +state.minDecks) return false;
     if (state.colors.size) {
@@ -290,7 +325,7 @@ function renderRows() {
   rows.sort((a, b) => (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : (a[k] ?? 1e9) - (b[k] ?? 1e9)) * state.dir);
   document.getElementById("rows").innerHTML = rows.length ? rows.map(c => `
     <tr data-slug="${esc(c.slug)}">
-      <td class="num">${scoreBadge(c.score)}</td>
+      <td class="num"><span class="favstar ${(tags[c.slug] || []).includes("favori") ? "on" : ""}" data-fav="${esc(c.slug)}" title="Ajouter / retirer des favoris">★</span> ${scoreBadge(c.score)}</td>
       <td class="num" title="Rang de popularité sur EDHREC">${c.edhrec_rank ? "#" + fmt(c.edhrec_rank) : "–"}</td>
       <td><span class="cname" data-img="${esc(c.scryfall_id)}">${esc(c.name)}</span>${c.have_commander ? '<span class="star" title="Tu possèdes ce commandant">★ possédé</span>' : ""}${c.built_deck ? `<span class="built" title="Deck monté">▣ ${esc(c.built_deck)}</span>` : ""}${tagChips(c.slug)}</td>
       <td>${pips(c.colors)}</td>
@@ -305,6 +340,16 @@ function renderRows() {
       <td class="num">${fmt(c.edhrec_decks)}</td>
     </tr>`).join("") : `<tr><td colspan="13" class="empty">Aucun commandant ne correspond.</td></tr>`;
   document.querySelectorAll("#rows tr[data-slug]").forEach(tr => tr.onclick = () => location.hash = `#/c/${encodeURIComponent(tr.dataset.slug)}`);
+  document.querySelectorAll("#rows .favstar").forEach(st => st.onclick = async e => {
+    e.stopPropagation();  // ne pas ouvrir la page du commandant
+    const slug = st.dataset.fav, cur = new Set(tags[slug] || []);
+    cur.has("favori") ? cur.delete("favori") : cur.add("favori");
+    st.classList.toggle("on", cur.has("favori"));
+    await saveTags(slug, [...cur].sort());
+    const b = document.getElementById("onlyfav");
+    if (b) b.textContent = `★ Favoris${favCount() ? ` (${favCount()})` : ""}`;
+    if (state.onlyFav) renderRows();
+  });
   bindPreview();
 }
 
@@ -392,6 +437,11 @@ function bracketDist(counts) {
     Object.entries(counts).sort().map(([b, n]) => `<div style="width:${n / tot * 100}%;background:${BK_COLORS[b] || "#777"}"></div>`).join("") + "</div>";
 }
 
+/* Ordre des catégories sur les pages EDHREC ; une catégorie inconnue va à la fin */
+const CAT_ORDER = ["New Cards", "High Synergy Cards", "Top Cards", "Game Changers", "Creatures", "Instants", "Sorceries",
+  "Utility Artifacts", "Enchantments", "Battles", "Planeswalkers", "Utility Lands", "Mana Artifacts", "Lands"];
+const catRank = c => { const i = CAT_ORDER.indexOf(c); return i < 0 ? CAT_ORDER.length : i; };
+
 function visible(d) {
   const show = { all: () => true, owned: c => c.owned, missing: c => !c.owned,
                  free: c => (c.qty_free ?? c.qty_owned) > 0, indeck: c => c.owned && c.qty_free === 0 }[dstate.show];
@@ -414,7 +464,8 @@ function renderCards(d) {
       <td class="num" style="color:${c.owned ? "var(--muted)" : "var(--text)"}" title="prix Cardmarket">${c.price_eur == null ? "" : eur(c.price_eur)}</td>
       <td class="num" style="color:var(--muted)" title="synergie">${c.synergy_pct == null ? "" : (c.synergy_pct > 0 ? "+" : "") + c.synergy_pct + "%"}</td>
     </tr>`;
-  document.getElementById("cards").innerHTML = cs.length ? Object.entries(groups).map(([cat, list]) => `
+  const ordered = Object.entries(groups).sort(([a], [b]) => catRank(a) - catRank(b));
+  document.getElementById("cards").innerHTML = cs.length ? ordered.map(([cat, list]) => `
     <div class="cat"><h3>${esc(cat)} · ${list.filter(c => c.owned).length}/${list.length}</h3>
       <table class="cards"><tbody>${list.map(row).join("")}</tbody></table></div>`).join("")
     : `<div class="empty">Aucune carte avec ces filtres.</div>`;
@@ -423,6 +474,9 @@ function renderCards(d) {
 
 /* ---------- aperçu d'image et presse-papier ---------- */
 const prev = document.getElementById("preview");
+function hidePreview() { prev.style.display = "none"; prev.removeAttribute("src"); }
+document.addEventListener("click", hidePreview);
+document.addEventListener("scroll", hidePreview, { passive: true });
 function bindPreview() {
   document.querySelectorAll(".cname[data-img]").forEach(el => {
     if (!el.dataset.img) return;

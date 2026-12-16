@@ -70,7 +70,10 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
 - Decks **gardés** (exports dans `decks/`, 2026-12-15) : **Ragost** (RW), **Sméagol** (BG),
   **The Wise Mothman** (precon Fallout, ses cartes ne sont pas dans `whiteBox.csv`).
 - Decks **à recycler** (cartes considérées libres) : Kinnan, Jodah, Ms. Bumbleflower.
-- Les exports ManaBox ont une section `// MAYBEBOARD` : elle est ignorée (hors deck).
+- Les exports ManaBox ont une section `// MAYBEBOARD` : elle est ignorée (hors deck). Le commandant est
+  la section `// COMMANDER`, terminée par une ligne vide (pas d'en-tête « deck » après). `built_deck` =
+  deck dont c'est LE commandant (avant : toute légendaire présente dans un deck était marquée, bug corrigé).
+  Les commandants des decks sont toujours inclus par collect/next/rescore.
 - Aucun commandant rejeté (choix du 2026-12-16 : Toxrill retiré des « rejete »). Nadu est banni en Commander.
 - `tags.json` : Ragost, Sméagol, The Wise Mothman = monte ; Ragost = favori aussi. Aucun « rejete ».
 - Pistes retenues : Jor Kadeen (RW équipements, 48 équipements possédés), Jan Jansen, Frodo Sauron's Bane, Gluntch,

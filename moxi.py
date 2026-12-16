@@ -42,6 +42,9 @@ BASICS = {"plains", "island", "swamp", "mountain", "forest", "wastes",
           "snow-covered plains", "snow-covered island", "snow-covered swamp",
           "snow-covered mountain", "snow-covered forest"}
 LAND_LISTS = {"Lands", "Utility Lands"}
+# ordre des catégories sur les pages EDHREC (même liste que CAT_ORDER dans index.html)
+CAT_ORDER = ["New Cards", "High Synergy Cards", "Top Cards", "Game Changers", "Creatures", "Instants", "Sorceries",
+             "Utility Artifacts", "Enchantments", "Battles", "Planeswalkers", "Utility Lands", "Mana Artifacts", "Lands"]
 SUMMARY_LISTS = {"New Cards", "Top Cards", "High Lift Cards", "High Synergy Cards", "Game Changers"}
 COLOR_PAGES = ["w", "u", "b", "r", "g", "wu", "ub", "br", "rg", "gw", "wb", "ur", "bg", "rw", "gu",
                "wub", "ubr", "brg", "rgw", "gwu", "wbg", "urw", "bgu", "rwb", "gur",
@@ -371,6 +374,26 @@ def read_cards_file(path):
     return out, display
 
 
+def deck_commander(path):
+    """Commandant(s) d'un export texte ManaBox : les cartes de la section « // COMMANDER »."""
+    out, section = [], None
+    if not path.lower().endswith(".txt"):
+        return out
+    with open(path, encoding="utf-8-sig") as fh:
+        for line in fh:
+            line = line.strip()
+            if line.startswith(("//", "#")):
+                section = line.lstrip("/#").strip().rstrip(":").lower()
+                continue
+            if section == "commander" and not line and out:
+                section = None  # ManaBox : une ligne vide sépare le commandant du reste du deck
+                continue
+            if section == "commander" and line:
+                m = re.match(r"^(\d+)\s*x?\s+(.+)$", line)
+                out.append(re.sub(r"\s*\([A-Za-z0-9]+\).*$", "", m.group(2) if m else line).strip())
+    return out
+
+
 def load_decks(paths):
     """{nom du deck: Counter}. Le nom = nom du fichier sans extension."""
     decks = {}
@@ -401,7 +424,14 @@ class Pool:
         self.owned, self.display = read_cards_file(args.collection)
         self.ids = collection_ids(args.collection)
         self._lands = None
-        self.decks = load_decks(deck_files(args))
+        files = deck_files(args)
+        self.decks = load_decks(files)
+        self.commander_of = {}  # deck → [commandant(s)] lus dans la section « // COMMANDER »
+        for f in files:
+            cmds = deck_commander(f)
+            if cmds:
+                self.commander_of[os.path.splitext(os.path.basename(f))[0]] = cmds
+        self.deck_commanders = [n for cmds in self.commander_of.values() for n in cmds]
         self.in_decks = defaultdict(list)
         for deck, cards in self.decks.items():
             for k, q in cards.items():
@@ -437,8 +467,14 @@ class Pool:
                 "lands_fixing_free": sum(l["free"] > 0 and fixing(l) for l in fit) if len(want) >= 2 else None}
 
     def deck_with_commander(self, name):
+        """Deck dont ce commandant est LE commandant. Sans section « // COMMANDER » (ex. CSV),
+        repli : le deck qui contient la carte."""
         k = norm(name)
-        return next((d for d, cards in self.decks.items() if k in cards), None)
+        for d, cards in self.decks.items():
+            cmds = self.commander_of.get(d)
+            if (cmds and k in {norm(c) for c in cmds}) or (not cmds and k in cards):
+                return d
+        return None
 
     def meta(self, args):
         return {"file": os.path.basename(args.collection), "cards": sum(self.owned.values()),
@@ -672,6 +708,9 @@ def _collect(args):
         print(f"Thème {th} : {add(theme_commanders(th, args), 'thème')} commandant(s) en plus", file=sys.stderr)
     if args.owned:
         print(f"Collection : {add(owned_commanders(args, scry), 'collection')} commandant(s) en plus", file=sys.stderr)
+    n = add([{"slug": slugify(c), "name": c} for c in pool.deck_commanders], "mes decks")  # toujours suivis
+    if n:
+        print(f"Mes decks : {n} commandant(s) en plus", file=sys.stderr)
     add(previous.values(), "déjà enregistré")
 
     def todo(c):
@@ -744,6 +783,8 @@ def _rescore(args):
     old = load_index().get("commanders", [])
     if not old:
         sys.exit("Rien à recalculer : lance d'abord  python3 moxi.py collect")
+    known = {c["slug"] for c in old}
+    old += [{"slug": slugify(c), "name": c} for c in pool.deck_commanders if slugify(c) not in known]  # mes decks
     done, t0 = {}, time.time()
     # une seule passe Scryfall pour toutes les cartes (plutôt que commandant par commandant)
     ids = set(pool.ids)
@@ -793,6 +834,7 @@ def cmd_rank(args):
                 and (args.show_rejected or "rejete" not in t)
                 and (not args.tag or args.tag in t)
                 and (args.max_bracket is None or (c.get("bracket") or 9) <= args.max_bracket)
+                and (args.min_bracket is None or (c.get("bracket") or 0) >= args.min_bracket)
                 and (args.max_cost is None or c.get("total_cost_eur", 0) <= args.max_cost))
 
     rows = [dict(c, score=build_score(c, w, args.cost_ref, strength=args.reliability))
@@ -904,6 +946,8 @@ def cmd_deck(args):
     cats = {}
     for e in d["cards"]:
         cats.setdefault(e["category"], []).append(e)
+    rank = lambda c: CAT_ORDER.index(c) if c in CAT_ORDER else len(CAT_ORDER)
+    cats = dict(sorted(cats.items(), key=lambda kv: rank(kv[0])))
     print("\n## Possédées (% d'utilisation avec ce commandant)")
     for cat, cards in cats.items():
         mine = [e for e in cards if e["owned"]]
@@ -1018,6 +1062,7 @@ def main():
     r.add_argument("--not-owned", action="store_true", help="seulement les commandants que je n'ai pas")
     r.add_argument("--not-built", action="store_true", help="masquer les commandants déjà montés en deck")
     r.add_argument("--max-bracket", type=int, help="bracket typique maximum (ex. 3)")
+    r.add_argument("--min-bracket", type=int, help="bracket typique minimum (ex. 3)")
     r.add_argument("--max-cost", type=float, help="coût maximum pour compléter (€)")
     r.set_defaults(func=cmd_rank)
 
