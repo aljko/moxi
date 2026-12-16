@@ -94,6 +94,22 @@
   .cmdsub { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 2px; font-size: 11px; color: var(--muted); }
   .meter { height: 5px; background: var(--panel3); border-radius: 3px; overflow: hidden; margin-top: 4px; min-width: 70px; }
   .meter > div { height: 100%; background: var(--accent); border-radius: 3px; }
+  /* grille de commandants */
+  .lgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .lcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; cursor: pointer;
+    display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+  .lcard:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .lcard .art { position: relative; aspect-ratio: 626 / 457; background: var(--panel3); }
+  .lcard .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .lcard .art .score { position: absolute; right: 8px; top: 8px; box-shadow: 0 2px 8px #0009; }
+  .lcard .art .favstar { position: absolute; left: 6px; top: 4px; text-shadow: 0 1px 4px #000; font-size: 20px; color: #fff8; }
+  .lcard .art .favstar.on { color: var(--accent); }
+  .lcard .art .mana { position: absolute; left: 8px; bottom: 8px; background: #000a; padding: 3px 5px; border-radius: 999px; }
+  .lcard .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .lcard .stats { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); align-items: center; }
+  .lcard .stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .sortbar { display: none; }
+  .gridmode .sortbar { display: inline-flex; }
   .more { display: flex; justify-content: center; gap: 10px; padding: 14px; }
   .empty { color: var(--muted); padding: 46px 20px; text-align: center; }
 
@@ -160,6 +176,27 @@
   .gcard .price { position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--miss); color: #121212; }
   .gcard .have { position: absolute; right: 6px; top: 6px; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--ok); color: #121212; }
   .gcard .have.taken { background: var(--info); }
+  /* liste d'achat (panneau latéral) */
+  .drawer-bg { position: fixed; inset: 0; background: #0008; z-index: 24; display: none; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); background: var(--panel); border-left: 1px solid var(--line);
+    z-index: 25; display: flex; flex-direction: column; transform: translateX(100%); transition: transform .2s; box-shadow: -10px 0 30px #0008; }
+  .drawer.open { transform: none; }
+  .drawer.open ~ .drawer-bg, .drawer-bg.open { display: block; }
+  .drawer header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .drawer header h3 { margin: 0; font-size: 16px; flex: 1; }
+  .drawer .list { overflow-y: auto; flex: 1; padding: 6px 0; }
+  .drawer .grp { padding: 10px 16px 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; display: flex; gap: 8px; align-items: center; }
+  .drawer .grp button { margin-left: auto; }
+  .drawer .item { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 16px; }
+  .drawer .item:hover { background: var(--panel2); }
+  .drawer .item .u { color: var(--muted); font-size: 11px; }
+  .drawer .item .pr { font-variant-numeric: tabular-nums; text-align: right; min-width: 64px; }
+  .drawer .item a { color: var(--info); text-decoration: none; font-size: 12px; }
+  .drawer .item.off .pr, .drawer .item.off .cname { color: var(--faint); }
+  .drawer footer { border-top: 1px solid var(--line); padding: 12px 16px; display: grid; gap: 10px; background: var(--panel2); }
+  .drawer .total { display: flex; align-items: baseline; gap: 10px; }
+  .drawer .total b { font-size: 24px; font-variant-numeric: tabular-nums; }
+  .drawer .total span { color: var(--muted); font-size: 12px; }
   #preview { position: fixed; pointer-events: none; width: 240px; border-radius: 11px; box-shadow: 0 8px 30px #000c; display: none; z-index: 30; }
   .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #121212; padding: 9px 16px; border-radius: 8px;
     display: none; z-index: 40; font-weight: 600; box-shadow: 0 6px 20px #0008; }
@@ -241,6 +278,7 @@ function buildScore(c) {
 }
 const scoreColor = n => `hsl(${Math.round(n * 1.2)},55%,52%)`;
 const scoreBadge = n => `<span class="score" style="background:${scoreColor(n)}">${n}</span>`;
+const favStar = c => `<button class="favstar ${(tags[c.slug] || []).includes("favori") ? "on" : ""}" data-fav="${esc(c.slug)}" title="Ajouter / retirer des favoris">★</button>`;
 const favCount = () => Object.values(tags).filter(t => t.includes("favori")).length;
 const tagChips = slug => (tags[slug] || []).map(t => `<span class="tg tg-${t}">${TAGS[t] || t}</span>`).join("");
 
@@ -339,8 +377,7 @@ const TIPS = {
   edhrec_decks: "Nombre de decks enregistrés sur EDHREC pour ce commandant. Peu de decks = liste conseillée moins fiable.",
 };
 const COLS = [
-  { k: "score", label: "Note", num: true, fixed: true, cell: c =>
-      `<button class="favstar ${(tags[c.slug] || []).includes("favori") ? "on" : ""}" data-fav="${esc(c.slug)}" title="Ajouter / retirer des favoris">★</button>${scoreBadge(c.score)}` },
+  { k: "score", label: "Note", num: true, fixed: true, cell: c => favStar(c) + scoreBadge(c.score) },
   { k: "edhrec_rank", label: "Rang EDHREC", num: true, cell: c => c.edhrec_rank ? "#" + fmt(c.edhrec_rank) : "–" },
   { k: "name", label: "Commandant", fixed: true, cell: c => `<div class="cmdcell">
       <img class="thumb" loading="lazy" src="${img(c.scryfall_id, "art_crop")}" alt="">
@@ -365,6 +402,11 @@ let visibleCols = new Set(JSON.parse(localStorage.getItem("moxi.cols") || "null"
 COLS.filter(c => c.fixed).forEach(c => visibleCols.add(c.k));
 const colLabel = c => typeof c.label === "function" ? c.label() : c.label;
 const colSortKey = c => c.sortKey ? c.sortKey() : c.k;
+const defaultDir = k => ["name", "edhrec_rank", "total_cost_eur", "bracket", "salt"].includes(k) ? 1 : -1;
+let listView = localStorage.getItem("moxi.lview") || "table";
+/* tris proposés en vue grille (pas d'en-têtes de colonnes) */
+const SORTS = [["score", "note"], ["coverage_pct", "couverture"], ["coverage_free_pct", "couverture libre"], ["total_cost_eur", "coût"],
+  ["edhrec_rank", "rang EDHREC"], ["bracket", "bracket"], ["salt", "salt"], ["edhrec_decks", "decks EDHREC"], ["name", "nom"]];
 
 /* =====================================================================
    Démarrage et navigation
@@ -403,6 +445,7 @@ document.addEventListener("keydown", e => {
     const q = document.getElementById("q");
     if (q) { e.preventDefault(); q.focus(); q.select(); }
   } else if (e.key === "Escape") {
+    if (document.getElementById("drawer")?.classList.contains("open")) { closeBuy(); return; }
     if (typing) document.activeElement.blur();
     else if (location.hash.startsWith("#/c/")) location.hash = lastList;
     document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open"));
@@ -425,6 +468,7 @@ function showList() {
         <span class="spacer"></span>
         <button class="btn ${panelOpen ? "on" : ""}" id="filtersbtn">☰ Filtres</button>
         <button class="btn" id="weightsbtn" title="Régler la note « constructible »">⚙ Note</button>
+        <span class="seg" id="lview"><button data-v="table" title="Tableau">☰ Tableau</button><button data-v="grid" title="Grille d'illustrations">▦ Grille</button></span>
         <div class="menu" id="colsmenu"><button class="btn" id="colsbtn">▦ Colonnes</button>
           <div class="pop">${COLS.filter(c => !c.fixed).map(c =>
             `<label><input type="checkbox" data-col="${c.k}" ${visibleCols.has(c.k) ? "checked" : ""}> ${colLabel(c)}</label>`).join("")}
@@ -459,8 +503,12 @@ function showList() {
       </div>
     </section>
     <div class="row" style="margin:4px 2px 10px">
-      <div class="chips" id="chips"></div><span class="spacer"></span><span class="count" id="count"></span>
+      <div class="chips" id="chips"></div><span class="spacer"></span>
+      <span class="sortbar row" style="gap:6px"><select id="gsort">${SORTS.map(([k, l]) => `<option value="${k}">Tri : ${l}</option>`).join("")}</select>
+        <button class="btn small" id="gdir" title="Inverser l'ordre"></button></span>
+      <span class="count" id="count"></span>
     </div>
+    <div class="lgrid" id="lgrid"></div>
     <div class="tablewrap"><table><thead><tr id="thead"></tr></thead><tbody id="rows" class="click"></tbody></table></div>
     <div class="more" id="more"></div>`;
 
@@ -502,6 +550,11 @@ function showList() {
     Object.assign(W, DEFAULT_W); localStorage.removeItem("moxi.weights");
     index.commanders.forEach(c => c.score = buildScore(c)); showList();
   };
+  app.querySelectorAll("#lview button").forEach(b => b.onclick = () => {
+    listView = b.dataset.v; localStorage.setItem("moxi.lview", listView); refreshList();
+  });
+  document.getElementById("gsort").onchange = e => setState({ sort: e.target.value, dir: defaultDir(e.target.value) });
+  document.getElementById("gdir").onclick = () => setState({ dir: -state.dir });
   const menu = document.getElementById("colsmenu");
   document.getElementById("colsbtn").onclick = e => { e.stopPropagation(); menu.classList.toggle("open"); };
   menu.querySelector(".pop").onclick = e => e.stopPropagation();
@@ -566,15 +619,31 @@ function refreshList() {
   }).join("");
   document.querySelectorAll("th[data-sort]").forEach(h => h.onclick = () => {
     const k = h.dataset.sort;
-    setState({ sort: k, dir: state.sort === k ? -state.dir : (["name", "edhrec_rank", "total_cost_eur", "bracket", "salt"].includes(k) ? 1 : -1) });
+    setState({ sort: k, dir: state.sort === k ? -state.dir : defaultDir(k) });
   });
+
+  // vue tableau ou grille
+  const grid = listView === "grid";
+  document.getElementById("app").classList.toggle("gridmode", grid);
+  document.querySelectorAll("#lview button").forEach(b => b.classList.toggle("on", b.dataset.v === listView));
+  document.querySelector(".tablewrap").hidden = grid;
+  document.getElementById("lgrid").hidden = !grid;
+  document.getElementById("colsmenu").hidden = grid;
+  const gs = document.getElementById("gsort");
+  if (!SORTS.some(([k]) => k === state.sort)) gs.insertAdjacentHTML("beforeend", `<option value="${esc(state.sort)}">Tri : ${esc(state.sort)}</option>`);
+  gs.value = state.sort;
+  document.getElementById("gdir").textContent = state.dir > 0 ? "▲ croissant" : "▼ décroissant";
 
   // lignes (paginées)
   const rows = filtered();
+  const emptyMsg = `Aucun commandant ne correspond.<br><br><button class="btn small" id="resetempty">Réinitialiser les filtres</button>`;
   document.getElementById("count").textContent = `${fmt(rows.length)} commandant${rows.length > 1 ? "s" : ""}`;
-  document.getElementById("rows").innerHTML = rows.length
+  document.getElementById("rows").innerHTML = grid ? "" : rows.length
     ? rows.slice(0, shown).map(c => `<tr data-slug="${esc(c.slug)}">${cols.map(col => `<td class="${col.num ? "num" : ""}">${col.cell(c)}</td>`).join("")}</tr>`).join("")
-    : `<tr><td colspan="${cols.length}" class="empty">Aucun commandant ne correspond.<br><br><button class="btn small" id="resetempty">Réinitialiser les filtres</button></td></tr>`;
+    : `<tr><td colspan="${cols.length}" class="empty">${emptyMsg}</td></tr>`;
+  document.getElementById("lgrid").innerHTML = !grid ? "" : rows.length
+    ? rows.slice(0, shown).map(gridCard).join("")
+    : `<div class="empty" style="grid-column:1/-1">${emptyMsg}</div>`;
   const re = document.getElementById("resetempty");
   if (re) re.onclick = () => { state = { ...DEF }; shown = 100; writeState(); showList(); };
   const more = document.getElementById("more");
@@ -585,8 +654,8 @@ function refreshList() {
     document.getElementById("moreall").onclick = () => { shown = rows.length; refreshList(); };
   }
 
-  document.querySelectorAll("#rows tr[data-slug]").forEach(tr => tr.onclick = () => location.hash = `#/c/${encodeURIComponent(tr.dataset.slug)}`);
-  document.querySelectorAll("#rows .favstar").forEach(st => st.onclick = async e => {
+  document.querySelectorAll("#rows tr[data-slug], #lgrid [data-slug]").forEach(tr => tr.onclick = () => location.hash = `#/c/${encodeURIComponent(tr.dataset.slug)}`);
+  document.querySelectorAll("#rows .favstar, #lgrid .favstar").forEach(st => st.onclick = async e => {
     e.stopPropagation();  // ne pas ouvrir la page du commandant
     const slug = st.dataset.fav, cur = new Set(tags[slug] || []);
     cur.has("favori") ? cur.delete("favori") : cur.add("favori");
@@ -597,6 +666,21 @@ function refreshList() {
     if (state.fav) refreshList();
   });
   bindPreview();
+}
+
+/* carte de la vue grille */
+function gridCard(c) {
+  const cov = c[covKey()] ?? c.coverage_pct, ct = tone(cov, 45, 30);
+  return `<article class="lcard" data-slug="${esc(c.slug)}">
+    <div class="art"><img loading="lazy" src="${img(c.scryfall_id, "art_crop")}" alt="">
+      ${favStar(c)}${scoreBadge(c.score)}${mana(c.colors)}</div>
+    <div class="body">
+      <div class="cmdname cname" data-img="${esc(c.scryfall_id)}">${esc(c.name)}</div>
+      <div class="cmdsub">${c.edhrec_rank ? `<span>#${fmt(c.edhrec_rank)}</span>` : ""}${c.have_commander ? `<span class="owned-mark">★ possédé</span>` : ""}${c.built_deck ? `<span class="built-mark">▣ ${esc(c.built_deck)}</span>` : ""}${tagChips(c.slug)}</div>
+      <div class="stats"><span>${state.free ? "couv. libre" : "couverture"} <b class="${ct}">${cov} %</b></span>
+        <span>coût <b class="${tone(c.total_cost_eur ?? 0, 30, 100, false)}">${eur0(c.total_cost_eur)}</b></span>${bk(c.bracket)}</div>
+      <div class="meter"><div style="width:${Math.min(100, cov)}%;background:${TONE_VAR[ct]}"></div></div>
+    </div></article>`;
 }
 document.addEventListener("click", () => document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")));
 
@@ -639,6 +723,7 @@ async function showDeck(slug) {
             `<button data-t="${k}" class="${(tags[d.slug] || []).includes(k) ? "on" : ""}">${v}</button>`).join("")}</div>
           <div class="actions">
             <button class="btn" id="copyOwned">⧉ Copier mes cartes</button>
+            <button class="btn on" id="buybtn">🛒 Liste d'achat <b id="buytotal"></b></button>
             <button class="btn" id="copyMissing">⧉ Copier les manquantes</button>
             <a class="btn ghost" href="https://edhrec.com/commanders/${esc(d.slug)}" target="_blank" rel="noopener">EDHREC ↗</a>
           </div>
@@ -683,8 +768,12 @@ async function showDeck(slug) {
         <span class="seg" id="view"><button data-v="list" class="${dstate.view === "list" ? "on" : ""}" title="Liste">☰ Liste</button><button data-v="grid" class="${dstate.view === "grid" ? "on" : ""}" title="Images">▦ Images</button></span>
       </div>
     </section>
-    <div id="cards"></div>`;
+    <div id="cards"></div>
+    <aside class="drawer" id="drawer" aria-label="Liste d'achat"></aside><div class="drawer-bg" id="drawerbg"></div>`;
 
+  document.getElementById("buybtn").onclick = () => openBuy(d);
+  document.getElementById("drawerbg").onclick = closeBuy;
+  updateBuyTotal(d);
   app.querySelectorAll(".tagbtns button").forEach(b => b.onclick = async () => {
     const cur = new Set(tags[d.slug] || []);
     cur.has(b.dataset.t) ? cur.delete(b.dataset.t) : cur.add(b.dataset.t);
@@ -709,6 +798,97 @@ async function showDeck(slug) {
     copy(miss.map(c => `1 ${c.name}`), `Manquantes copiées (filtres appliqués, ${eur(miss.reduce((s, c) => s + (c.price_eur || 0), 0))})`);
   };
   renderCards(d);
+}
+
+/* =====================================================================
+   Liste d'achat : cartes manquantes cochées, total en direct, liens Cardmarket.
+   Par défaut : commandant (si non possédé) + sorts du cœur manquants = le « Coût » de la liste.
+   Sélection gardée par commandant dans le navigateur (moxi.buy).
+   ===================================================================== */
+const buyStore = () => JSON.parse(localStorage.getItem("moxi.buy") || "{}");
+const cmUrl = name => `https://www.cardmarket.com/fr/Magic/Products/Search?searchString=${encodeURIComponent(name.split(" // ")[0])}`;
+function buyItems(d) {
+  const thr = index?.core_threshold_pct ?? 30;
+  const items = [];
+  if (!d.have_commander) items.push({ key: d.name, name: d.name, price: d.commander_price_eur, id: d.scryfall_id, grp: "cmd", core: true });
+  d.cards.filter(c => !c.owned && c.name !== d.name).sort((a, b) => b.usage_pct - a.usage_pct).forEach(c => {
+    const core = c.usage_pct >= thr;
+    items.push({ key: c.name, name: c.name, price: c.price_eur, id: c.scryfall_id, usage: c.usage_pct, gc: c.game_changer,
+                 grp: core ? (c.land ? "land" : "core") : "other", core: core && !c.land });
+  });
+  return items;
+}
+function buySelection(d) {
+  const saved = buyStore()[d.slug];
+  return new Set(saved ?? buyItems(d).filter(i => i.core).map(i => i.key));
+}
+function saveBuySelection(d, sel) {
+  const all = buyStore(); all[d.slug] = [...sel]; localStorage.setItem("moxi.buy", JSON.stringify(all));
+}
+function buySum(d, sel) {
+  const chosen = buyItems(d).filter(i => sel.has(i.key));
+  return { n: chosen.length, total: chosen.reduce((s, i) => s + (i.price || 0), 0), unpriced: chosen.filter(i => i.price == null).length, chosen };
+}
+function updateBuyTotal(d) {
+  const t = buySum(d, buySelection(d)), el = document.getElementById("buytotal");
+  if (el) el.textContent = `· ${eur0(t.total)}`;
+}
+function openBuy(d) {
+  const dr = document.getElementById("drawer"); if (!dr) return;
+  renderBuy(d);
+  dr.classList.add("open"); document.getElementById("drawerbg").classList.add("open");
+}
+function closeBuy() {
+  document.getElementById("drawer")?.classList.remove("open");
+  document.getElementById("drawerbg")?.classList.remove("open");
+  hidePreview();
+}
+function renderBuy(d) {
+  const dr = document.getElementById("drawer"), sel = buySelection(d), items = buyItems(d);
+  const GROUPS = [["cmd", "Commandant"], ["core", `Sorts du cœur (≥ ${index?.core_threshold_pct ?? 30} %)`],
+                  ["land", "Terrains du cœur (hors note)"], ["other", "Autres cartes conseillées"]];
+  const line = i => `<label class="item ${sel.has(i.key) ? "" : "off"}">
+      <input type="checkbox" data-buy="${esc(i.key)}" ${sel.has(i.key) ? "checked" : ""}>
+      <span><span class="cname" data-img="${esc(i.id)}">${esc(i.name)}</span>${i.gc ? '<span class="gc">GC</span>' : ""}
+        ${i.usage != null ? `<span class="u"> · ${i.usage} %</span>` : ""}</span>
+      <span class="pr">${i.price == null ? '<span class="u">sans prix</span>' : eur(i.price)}</span>
+      <a href="${cmUrl(i.name)}" target="_blank" rel="noopener" title="Chercher sur Cardmarket">CM ↗</a></label>`;
+  const t = buySum(d, sel);
+  dr.innerHTML = `
+    <header><h3>🛒 Liste d'achat · ${esc(d.name)}</h3><button class="btn small ghost" id="buyclose" title="Fermer (Échap)">✕</button></header>
+    <div class="list">${GROUPS.map(([g, label]) => {
+      const list = items.filter(i => i.grp === g);
+      if (!list.length) return "";
+      const body = list.map(line).join("");
+      const head = `<div class="grp">${label} · ${list.filter(i => sel.has(i.key)).length}/${list.length}
+        <button class="btn small ghost" data-grpall="${g}">${list.every(i => sel.has(i.key)) ? "aucune" : "toutes"}</button></div>`;
+      return g === "other" ? `<details ${list.some(i => sel.has(i.key)) ? "open" : ""}><summary class="grp" style="cursor:pointer">${label} · ${list.filter(i => sel.has(i.key)).length}/${list.length} (cliquer pour afficher)</summary>${body}</details>`
+                           : head + body;
+    }).join("") || `<div class="empty">Rien à acheter : tu as toutes les cartes conseillées !</div>`}</div>
+    <footer>
+      <div class="total"><b>${eur(t.total)}</b><span>${t.n} carte${t.n > 1 ? "s" : ""}${t.unpriced ? ` · ${t.unpriced} sans prix` : ""}</span></div>
+      <div class="row">
+        <button class="btn" id="buycopy" title="Format « 1 Nom », accepté par l'import de liste de souhaits Cardmarket">⧉ Copier la liste</button>
+        <button class="btn ghost" id="buydefault" title="Commandant + sorts du cœur manquants">Revenir au cœur</button>
+        <button class="btn ghost" id="buynone">Tout décocher</button>
+      </div>
+    </footer>`;
+  const commit = s => { saveBuySelection(d, s); updateBuyTotal(d); renderBuy(d); };
+  dr.querySelectorAll("[data-buy]").forEach(cb => cb.onchange = () => {
+    cb.checked ? sel.add(cb.dataset.buy) : sel.delete(cb.dataset.buy); commit(sel);
+  });
+  dr.querySelectorAll("[data-grpall]").forEach(b => b.onclick = e => {
+    e.preventDefault();
+    const list = items.filter(i => i.grp === b.dataset.grpall), all = list.every(i => sel.has(i.key));
+    list.forEach(i => all ? sel.delete(i.key) : sel.add(i.key)); commit(sel);
+  });
+  document.getElementById("buyclose").onclick = closeBuy;
+  document.getElementById("buydefault").onclick = () => {
+    const all = buyStore(); delete all[d.slug]; localStorage.setItem("moxi.buy", JSON.stringify(all)); updateBuyTotal(d); renderBuy(d);
+  };
+  document.getElementById("buynone").onclick = () => commit(new Set());
+  document.getElementById("buycopy").onclick = () => copy(t.chosen.map(i => `1 ${i.name}`), `Liste d'achat copiée (${eur(t.total)})`);
+  bindPreview();
 }
 
 function bracketDist(counts) {

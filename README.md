@@ -165,6 +165,8 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
   Coût, Bracket ; Rang EDHREC, Possédées, Cœur, Terrains, Salt et Decks EDHREC en option.
   Infobulle sur chaque en-tête. Tri par clic sur l'en-tête.
 - **★** à gauche de la note : ajoute / retire un favori sans ouvrir la page.
+- **☰ Tableau / ▦ Grille** : la grille montre chaque commandant en carte illustrée (note, couleurs,
+  couverture, coût, bracket), avec un menu de tri. Le choix est gardé dans le navigateur.
 - Affichage par 100 lignes (« Afficher 100 de plus », « Tout afficher »).
 - Survol d'un nom : image de la carte. Clic : page du commandant.
 
@@ -172,6 +174,11 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 - **Bandeau** avec l'illustration, la carte, le rang EDHREC, le salt, la possession, le deck monté, les thèmes,
   les boutons d'étiquettes (★ favori, à tester, monté, rejeté) et les actions (copier mes cartes,
   copier les manquantes, EDHREC ↗). `Échap` revient à la liste avec ses filtres.
+- **🛒 Liste d'achat** (panneau latéral, total affiché sur le bouton) : cartes manquantes à cocher,
+  groupées en commandant / sorts du cœur / terrains du cœur / autres. Par défaut : commandant (si non possédé)
+  + sorts du cœur manquants, soit le « Coût » de la liste. Total en direct, cartes sans prix signalées,
+  lien Cardmarket par carte, « Copier la liste » (format `1 Nom`, importable en liste de souhaits Cardmarket),
+  « Revenir au cœur », « Tout décocher ». Sélection gardée par commandant dans le navigateur. `Échap` ferme.
 - **Tuiles colorées** (vert / orange / rouge) : note, couverture, cœur, coût, terrains, bracket
   (avec la répartition des decks), Game Changers.
 - **Cartes** en **liste** ou en **images** (les manquantes en gris, avec leur prix ; ✓ possédée,
