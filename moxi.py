@@ -20,13 +20,14 @@ Exemples :
 Caches : ./cache/edhrec (7 jours), ./cache/scryfall.json (prix, 7 jours).
 Bibliothèque standard Python uniquement.
 """
-import argparse, csv, json, os, re, sys, time, unicodedata, urllib.error, urllib.request
+import argparse, csv, gzip, json, os, re, sys, time, unicodedata, urllib.error, urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache", "edhrec")
 SCRY_CACHE = os.path.join(HERE, "cache", "scryfall.json")
+CHEAP_CACHE = os.path.join(HERE, "cache", "cheapest.json")  # prix de l'impression la moins chère, par nom
 DATA = os.path.join(HERE, "data")
 DECKS = os.path.join(HERE, "decks")
 TAGS_FILE = os.path.join(HERE, "tags.json")
@@ -326,10 +327,85 @@ class Scryfall:
     def get(self, i):
         return self.db.get(i) or {}
 
+    # --- impression la moins chère (fichier groupé Scryfall « default_cards ») ---
+    # Le prix d'une carte suit l'impression choisie par EDHREC, parfois une édition de collection
+    # (Volcanic Island Alpha : 11 900 €). On prend plutôt le prix le plus bas parmi les impressions papier.
+    SKIP_SET_TYPES = {"memorabilia", "token", "funny", "minigame", "vanguard", "treasure_chest"}
+    cheap = {}
+
+    def load_cheapest(self, refresh):
+        """refresh : retélécharger si le fichier a plus de max_age jours (jamais en mode hors ligne)."""
+        c = read_json(CHEAP_CACHE, {})
+        stale = not c or time.time() - c.get("t", 0) > self.max_age
+        if refresh and stale and not self.offline:
+            try:
+                c = self._download_cheapest()
+            except Exception as e:
+                print(f"  ! prix les moins chers non mis à jour : {e}", file=sys.stderr)
+        self.cheap = c.get("prices", {})
+
+    def _download_cheapest(self):
+        info = http_json("https://api.scryfall.com/bulk-data/default-cards")
+        url = info.get("jsonl_download_uri") or info["download_uri"]
+        size = info.get("compressed_size") or info.get("size") or 0
+        print(f"Téléchargement des prix de toutes les impressions (Scryfall, {size / 1e6:.0f} Mo, une fois par semaine)…",
+              file=sys.stderr)
+        resp = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]}), timeout=120)
+        raw = _CountingReader(resp)
+        bar = Progress(100, "Prix     ") if size else None
+        done_pct, best = 0, {}
+        stream = gzip.GzipFile(fileobj=raw) if url.endswith(".gz") else raw
+        for line in stream:
+            line = line.strip().rstrip(b",")
+            if not line.startswith(b"{"):
+                continue  # format JSON classique : crochets du tableau
+            c = json.loads(line)
+            if (c.get("digital") or "paper" not in (c.get("games") or ["paper"]) or c.get("oversized")
+                    or c.get("set_type") in self.SKIP_SET_TYPES
+                    or c.get("layout") in ("token", "double_faced_token", "emblem", "art_series")):
+                continue
+            pr = c.get("prices") or {}
+            eur = _f(pr.get("eur")) or _f(pr.get("eur_foil"))
+            if eur is not None:  # on garde les 2 prix les plus bas de chaque carte
+                best[norm(c["name"])] = sorted(best.get(norm(c["name"]), []) + [eur])[:2]
+            pct = min(100, raw.n * 100 // size) if size else 0
+            if bar and pct > done_pct:
+                for _ in range(pct - done_pct):
+                    bar.advance()
+                done_pct = pct
+        if bar:
+            bar.close()
+        # Prix aberrant : si le plus bas vaut moins du quart du suivant, c'est sans doute une erreur de
+        # cote (Wheel of Fortune « Summer Magic » à 0,02 € alors que la carte vaut des centaines d'euros).
+        prices = {k: (v[1] if len(v) == 2 and v[0] < v[1] / 4 else v[0]) for k, v in best.items()}
+        out = {"t": time.time(), "source": url, "prices": prices}
+        write_json(CHEAP_CACHE, out, indent=None)
+        print(f"  {len(prices)} cartes avec un prix.", file=sys.stderr)
+        return out
+
+    def price(self, name, sid):
+        """Prix en € de l'impression la moins chère ; à défaut, celui de l'impression EDHREC."""
+        cheap = self.cheap.get(norm(name))
+        own = self.get(sid).get("eur")
+        if cheap is None:
+            return own
+        return cheap if own is None else min(cheap, own)
+
     def save(self):
         if self.dirty:
             write_json(SCRY_CACHE, self.db, indent=None)
             self.dirty = False
+
+
+class _CountingReader:
+    """Compte les octets lus (barre de progression du téléchargement)."""
+    def __init__(self, f):
+        self.f, self.n = f, 0
+
+    def read(self, size=-1):
+        b = self.f.read(size)
+        self.n += len(b)
+        return b
 
 
 def _f(x):
@@ -581,25 +657,34 @@ def analyse(slug, pool, scry, args, max_age=None):
         q, free, where = pool.info(e["name"])
         s = scry.get(e["scryfall_id"])
         e.update(owned=q > 0, qty_owned=q, qty_free=free, in_decks=where,
-                 price_eur=s.get("eur"), price_usd=s.get("usd"), game_changer=s.get("game_changer", False),
+                 price_eur=scry.price(e["name"], e["scryfall_id"]), price_usd=s.get("usd"), game_changer=s.get("game_changer", False),
                  land=s["land"] if "land" in s else e["category"] in LAND_LISTS)
         if q:
             e["owned_as"] = pool.display.get(norm(e["name"]))
     lst = sorted(cards.values(), key=lambda e: -e["usage_pct"])
 
     name = card.get("name") or slug
-    core_min = args.core * 100
+    core_min = args.core * 100  # seuil des « terrains du cœur » (information, hors note)
     # Les terrains sont interchangeables : couverture, cœur et coût portent sur les SORTS ;
     # les terrains sont résumés à part (base de mana).
     spells = [e for e in lst if not e["land"]]
     lands = [e for e in lst if e["land"]]
     total = sum(e["usage_pct"] for e in spells) or 1
     total_all = sum(e["usage_pct"] for e in lst) or 1
-    core = [e for e in spells if e["usage_pct"] >= core_min]
+    # Cœur = les N sorts les plus joués (et pas « joués dans ≥ 30 % des decks » : pour les commandants
+    # aux listes éparpillées, comme Garth One-Eye, ce seuil ne retenait que 8 sorts et le coût tombait à 3 €).
+    core = spells[:args.core_size]
+    for e in lst:
+        e["core"] = False
+    for e in core:
+        e["core"] = True
     missing_core = [e for e in core if not e["owned"]]
     core_lands_missing = [e for e in lands if e["usage_pct"] >= core_min and not e["owned"]]
     cmd_q, cmd_free, _ = pool.info(name)
     cmd_price = ((card.get("prices") or {}).get("cardmarket") or {}).get("price")
+    cheap_cmd = scry.cheap.get(norm(name))
+    if cheap_cmd is not None and (cmd_price is None or cheap_cmd < cmd_price):
+        cmd_price = cheap_cmd
     gcs = [e for e in lst if e["game_changer"]]
     pct = lambda cs: round(sum(e["usage_pct"] for e in cs) / total * 100, 1)
     summary = {
@@ -628,7 +713,7 @@ def analyse(slug, pool, scry, args, max_age=None):
         "bracket": typical_bracket(page.get("bracket_counts")),
         "salt": round(card["salt"], 2) if card.get("salt") is not None else None,
         "game_changers": len(gcs),
-        "game_changers_core": sum(e["usage_pct"] >= core_min for e in gcs),
+        "game_changers_core": sum(e["core"] for e in gcs),
         "themes": [t["value"] for t in (page.get("tag_counts") or [])[:6]],
         "scryfall_id": card.get("id"),
     }
@@ -648,6 +733,7 @@ def save_commander(summary, cards, rank, generated=None):
 def save_index(done, pool, args):
     write_json(os.path.join(DATA, "index.json"), {
         "generated": now(), "collection": pool.meta(args), "core_threshold_pct": round(args.core * 100),
+        "core_size": args.core_size,
         "source": "EDHREC + Scryfall (prix Cardmarket en €)",
         "commanders": sorted(done.values(), key=lambda s: s.get("rank") or 10**6)})
 
@@ -675,6 +761,7 @@ def cmd_collect(args):
 
 def _collect(args):
     pool, scry = Pool(args), Scryfall(args.max_age)
+    scry.load_cheapest(refresh=True)
     previous = {c["slug"]: c for c in load_index().get("commanders", [])}
 
     # 1. classement global → rangs (les pages déjà en cache servent aussi au-delà du top demandé)
@@ -780,6 +867,7 @@ def _rescore(args):
     """Recalcule possession, decks et coût depuis les caches, sans retélécharger EDHREC."""
     pool = Pool(args)
     scry = Scryfall(args.max_age if args.prices else OFFLINE, offline=not args.prices)
+    scry.load_cheapest(refresh=args.prices)
     old = load_index().get("commanders", [])
     if not old:
         sys.exit("Rien à recalculer : lance d'abord  python3 moxi.py collect")
@@ -862,7 +950,7 @@ def cmd_rank(args):
           f"\nCouverture, possédées, cœur et coût portent sur les sorts ; les terrains sont interchangeables."
           f"\nTerr.  = mes terrains non basiques libres jouables dans ces couleurs (base de mana)."
           f"\nEDHREC = rang de popularité officiel sur EDHREC."
-          f"\nCœur   = cartes jouées dans ≥{index['core_threshold_pct']}% des decks.  "
+          f"\nCœur   = les {index.get('core_size', 30)} sorts les plus joués avec ce commandant.  "
           f"Coût = cœur manquant + commandant (Cardmarket).  B = bracket typique.")
 
 
@@ -909,6 +997,7 @@ def cmd_deck(args):
     if not d or args.update or "bracket_counts" not in d or not in_index:  # absent, ancien format ou hors index
         with Lock():
             pool, scry = Pool(args), Scryfall(args.max_age)
+            scry.load_cheapest(refresh=True)
             res = analyse(slug, pool, scry, args)
             scry.save()
             if not res:
@@ -1021,7 +1110,8 @@ def main():
     ap.add_argument("--deck", action="append", metavar="FICHIER", help="deck monté supplémentaire (répétable)")
     ap.add_argument("--max-age", type=float, default=7, help="durée des caches en jours (défaut 7)")
     ap.add_argument("--refresh", action="store_true", help="ignorer le cache EDHREC")
-    ap.add_argument("--core", type=float, default=0.30, help="seuil d'utilisation du « cœur » (défaut 0.30)")
+    ap.add_argument("--core-size", type=int, default=30, help="taille du « cœur » : les N sorts les plus joués (défaut 30)")
+    ap.add_argument("--core", type=float, default=0.30, help="seuil d'utilisation des « terrains du cœur » (défaut 0.30)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     c = sub.add_parser("collect", help="télécharger, comparer et enregistrer les données")

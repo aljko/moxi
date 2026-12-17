@@ -204,6 +204,17 @@
     background-size: 200% 100%; animation: shimmer 1.2s infinite; margin-bottom: 8px; }
   @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
+  /* ---------- mode discret : images remplacées par des cases neutres de même taille (voir img()) ---------- */
+  .mletter { display: none; }
+  .gname { display: none; }
+  body.discreet header.top .meta { display: none; }
+  body.discreet .mana img, body.discreet .manabtn img, body.discreet #preview { display: none !important; }
+  body.discreet .mletter { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--panel3); border: 1px solid var(--line); font: 700 9px/1 ui-monospace, Consolas, monospace; color: var(--muted); }
+  body.discreet .manabtn .mletter { width: 22px; height: 22px; font-size: 11px; }
+  body.discreet .gname { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; text-align: center;
+    padding: 30px 10px; font-size: 12px; color: var(--muted); }
+
   @media (max-width: 760px) {
     main { padding: 12px 12px 50px; }
     header.top { padding: 10px 12px; }
@@ -223,6 +234,8 @@
 <header class="top">
   <h1><a href="#/">Mo<span>x</span>i</a></h1>
   <span class="meta" id="meta"></span>
+  <span class="spacer"></span>
+  <button class="btn small ghost discbtn" id="discbtn" title="Mode discret : sans images (touche D)">👁 Discret</button>
 </header>
 <main id="app"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></main>
 <img id="preview" alt="">
@@ -233,20 +246,28 @@
    Moxi — app web. Lit data/index.json, data/commanders/<slug>.json, tags.json.
    ===================================================================== */
 const COLORS = ["W", "U", "B", "R", "G"];
+let discreet = localStorage.getItem("moxi.discreet") === "1";   // mode discret (voir setDiscreet)
 const COLOR_NAMES = { W: "blanc", U: "bleu", B: "noir", R: "rouge", G: "vert", C: "incolore" };
 /* Images : lien direct vers le serveur d'images de Scryfall (pas de limite de requêtes, gardé en cache par le navigateur).
    Si le fichier n'existe pas à cette adresse, repli sur l'API (voir l'écouteur « error » plus bas). */
 const imgApi = (id, v = "normal") => `https://api.scryfall.com/cards/${id}?format=image&version=${v}`;
-const img = (id, v = "normal") => id ? `https://cards.scryfall.io/${v}/front/${id[0]}/${id[1]}/${id}.jpg` : "";
+const imgReal = (id, v = "normal") => id ? `https://cards.scryfall.io/${v}/front/${id[0]}/${id[1]}/${id}.jpg` : "";
+/* Mode discret : une case neutre aux proportions de l'image (carte 488×680, illustration 626×457), aucune requête */
+const PLACEHOLDER = {};
+for (const [v, w, h] of [["normal", 488, 680], ["art_crop", 626, 457]])
+  PLACEHOLDER[v] = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">` +
+    `<rect width="${w}" height="${h}" fill="#2a2f37"/><rect x="${w * .06}" y="${h * .06}" width="${w * .88}" height="${h * .88}" rx="${w * .04}" fill="none" stroke="#3a404a" stroke-width="${w * .012}"/></svg>`);
+const img = (id, v = "normal") => discreet ? PLACEHOLDER[v] : imgReal(id, v);
 document.addEventListener("error", e => {
   const el = e.target, m = el.tagName === "IMG" && (el.src || "").match(/^https:\/\/cards\.scryfall\.io\/([a-z_]+)\/front\/.\/.\/([0-9a-f-]+)\.jpg/);
   if (m) el.src = imgApi(m[2], m[1]);
 }, true);
 const sym = c => `https://svgs.scryfall.io/card-symbols/${c}.svg`;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const mana = ci => `<span class="mana" title="${(ci === "C" ? ["C"] : [...ci]).map(c => COLOR_NAMES[c]).join(", ")}">${(ci === "C" ? ["C"] : [...ci]).map(c => `<img src="${sym(c)}" alt="${c}">`).join("")}</span>`;
+const mana = ci => `<span class="mana" title="${(ci === "C" ? ["C"] : [...ci]).map(c => COLOR_NAMES[c]).join(", ")}">${(ci === "C" ? ["C"] : [...ci]).map(c => `<img src="${sym(c)}" alt="${c}"><span class="mletter">${c}</span>`).join("")}</span>`;
 const fmt = n => (n ?? 0).toLocaleString("fr-FR");
 const eur = n => n == null ? "?" : n.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const num = n => n == null ? "?" : n.toLocaleString("fr-FR", { maximumFractionDigits: 2 });   // 30.4 → « 30,4 »
 const eur0 = n => n == null ? "?" : Math.round(n).toLocaleString("fr-FR") + " €";
 const bk = b => b ? `<span class="bk bk${b}" title="Bracket typique des decks EDHREC">${b}</span>` : `<span class="tag">?</span>`;
 const BK_COLORS = { 1: "#3f8f5c", 2: "#5fb37a", 3: "#d9c441", 4: "#e08a3c", 5: "#cf6a62" };
@@ -369,8 +390,8 @@ const TIPS = {
   colors: "Identité couleur du commandant.",
   coverage: "Part des sorts conseillés par EDHREC que tu possèdes, pondérée par leur % d'utilisation (Sol Ring à 90 % compte plus qu'une carte à 5 %). Terrains exclus. En mode « couverture libre » : sans les cartes déjà prises par tes decks.",
   owned: "Nombre de sorts conseillés que tu possèdes / nombre de sorts conseillés par EDHREC.",
-  core_owned: "Cœur du deck : sorts joués dans au moins 30 % des decks de ce commandant. Possédés / total.",
-  total_cost_eur: "Prix (Cardmarket) des sorts du cœur qui te manquent, + le commandant si tu ne l'as pas. Terrains non comptés.",
+  core_owned: "Cœur du deck : les 30 sorts les plus joués avec ce commandant. Possédés / total.",
+  total_cost_eur: "Prix (Cardmarket, impression la moins chère) des sorts du cœur qui te manquent, + le commandant si tu ne l'as pas. Terrains non comptés.",
   lands_free: "Base de mana : tes terrains non basiques libres jouables dans ces couleurs (conseillés ou non). Entre parenthèses : ceux qui produisent au moins 2 de ses couleurs.",
   bracket: "Niveau de puissance médian des decks EDHREC : 1–2 casual, 3 optimisé, 4 fort, 5 cEDH.",
   salt: "Score « salt » EDHREC, de 0 à 4 : à quel point ce commandant agace la table (médiane ≈ 0,4).",
@@ -386,7 +407,7 @@ const COLS = [
   { k: "colors", label: "Couleurs", nosort: true, cell: c => mana(c.colors) },
   { k: "coverage", label: () => state.free ? "Couv. libre" : "Couverture", num: true, sortKey: covKey, cell: c => {
       const v = c[covKey()] ?? c.coverage_pct;
-      return `<b class="${tone(v, 45, 30)}">${v} %</b><div class="meter"><div style="width:${Math.min(100, v)}%;background:${TONE_VAR[tone(v, 45, 30)]}"></div></div>`; } },
+      return `<b class="${tone(v, 45, 30)}">${num(v)} %</b><div class="meter"><div style="width:${Math.min(100, v)}%;background:${TONE_VAR[tone(v, 45, 30)]}"></div></div>`; } },
   { k: "owned", label: "Possédées", num: true, cell: c => `${state.free ? (c.free ?? c.owned) : c.owned} / ${c.recommended}` },
   { k: "core_owned", label: "Cœur", num: true, cell: c => `${c.core_owned} / ${c.core}` },
   { k: "total_cost_eur", label: "Coût", num: true, cell: c =>
@@ -394,7 +415,7 @@ const COLS = [
   { k: "lands_free", label: "Terrains", num: true, cell: c =>
       `${c.lands_free ?? "?"}${c.lands_fixing_free != null ? ` <span style="color:var(--muted)">(${c.lands_fixing_free})</span>` : ""}` },
   { k: "bracket", label: "Bracket", num: true, cell: c => bk(c.bracket) },
-  { k: "salt", label: "Salt", num: true, cell: c => `<span style="color:var(--muted)">${c.salt ?? ""}</span>` },
+  { k: "salt", label: "Salt", num: true, cell: c => `<span style="color:var(--muted)">${c.salt == null ? "" : num(c.salt)}</span>` },
   { k: "edhrec_decks", label: "Decks EDHREC", num: true, cell: c => fmt(c.edhrec_decks) },
 ];
 const DEFAULT_COLS = ["score", "name", "colors", "coverage", "total_cost_eur", "bracket"];
@@ -441,7 +462,9 @@ function route() {
 
 document.addEventListener("keydown", e => {
   const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
-  if (e.key === "/" && !typing) {
+  if ((e.key === "d" || e.key === "D") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    setDiscreet(!discreet);
+  } else if (e.key === "/" && !typing) {
     const q = document.getElementById("q");
     if (q) { e.preventDefault(); q.focus(); q.select(); }
   } else if (e.key === "Escape") {
@@ -463,7 +486,7 @@ function showList() {
       <div class="row">
         <input type="search" id="q" placeholder="Rechercher un commandant…  ( / )" value="${esc(state.q)}" autocomplete="off">
         <span class="row" style="gap:2px" title="Couleurs du commandant">${COLORS.map(c =>
-          `<button class="manabtn ${state.colors.includes(c) ? "on" : ""}" data-c="${c}" title="${COLOR_NAMES[c]}"><img src="${sym(c)}" alt="${c}"></button>`).join("")}</span>
+          `<button class="manabtn ${state.colors.includes(c) ? "on" : ""}" data-c="${c}" title="${COLOR_NAMES[c]}"><img src="${sym(c)}" alt="${c}"><span class="mletter">${c}</span></button>`).join("")}</span>
         <label title="Exactement ces couleurs (sinon : au moins ces couleurs)"><input type="checkbox" id="exact" ${state.exact ? "checked" : ""}> exactes</label>
         <span class="spacer"></span>
         <button class="btn ${panelOpen ? "on" : ""}" id="filtersbtn">☰ Filtres</button>
@@ -677,7 +700,7 @@ function gridCard(c) {
     <div class="body">
       <div class="cmdname cname" data-img="${esc(c.scryfall_id)}">${esc(c.name)}</div>
       <div class="cmdsub">${c.edhrec_rank ? `<span>#${fmt(c.edhrec_rank)}</span>` : ""}${c.have_commander ? `<span class="owned-mark">★ possédé</span>` : ""}${c.built_deck ? `<span class="built-mark">▣ ${esc(c.built_deck)}</span>` : ""}${tagChips(c.slug)}</div>
-      <div class="stats"><span>${state.free ? "couv. libre" : "couverture"} <b class="${ct}">${cov} %</b></span>
+      <div class="stats"><span>${state.free ? "couv. libre" : "couverture"} <b class="${ct}">${num(cov)} %</b></span>
         <span>coût <b class="${tone(c.total_cost_eur ?? 0, 30, 100, false)}">${eur0(c.total_cost_eur)}</b></span>${bk(c.bracket)}</div>
       <div class="meter"><div style="width:${Math.min(100, cov)}%;background:${TONE_VAR[ct]}"></div></div>
     </div></article>`;
@@ -715,7 +738,7 @@ async function showDeck(slug) {
           <div class="metarow">${mana(d.colors)}
             <span class="tag">#${d.edhrec_rank ? fmt(d.edhrec_rank) : "?"} sur EDHREC</span>
             <span class="tag">${fmt(d.edhrec_decks)} decks</span>
-            ${d.salt != null ? `<span class="tag" title="${esc(TIPS.salt)}">salt ${d.salt}</span>` : ""}
+            ${d.salt != null ? `<span class="tag" title="${esc(TIPS.salt)}">salt ${num(d.salt)}</span>` : ""}
             <span class="tag" style="color:${d.have_commander ? "var(--ok)" : "var(--miss)"}">${d.have_commander ? "★ commandant possédé" : "commandant à acheter · " + eur(d.commander_price_eur)}</span>
             ${d.built_deck ? `<span class="tag" style="color:var(--info)">▣ deck monté : ${esc(d.built_deck)}</span>` : ""}</div>
           ${d.themes?.length ? `<div class="themes">${d.themes.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}
@@ -735,10 +758,10 @@ async function showDeck(slug) {
       <div class="tile" style="--tone:${scoreColor(score)}" title="${esc(TIPS.score)}">
         <div class="v">${score}<small> /100</small></div><div class="l">note constructible</div><div class="s">fiabilité ${Math.round(reliability(d) * 100)} %</div></div>
       <div class="tile" style="--tone:${TONE_VAR[covTone]}" title="${esc(TIPS.coverage)}">
-        <div class="v ${covTone}">${d.coverage_pct} %</div><div class="l">couverture des sorts</div>
-        <div class="s">libre (hors decks) : ${d.coverage_free_pct ?? "?"} %</div></div>
+        <div class="v ${covTone}">${num(d.coverage_pct)} %</div><div class="l">couverture des sorts</div>
+        <div class="s">libre (hors decks) : ${num(d.coverage_free_pct)} %</div></div>
       <div class="tile" style="--tone:${TONE_VAR[coreTone]}" title="${esc(TIPS.core_owned)}">
-        <div class="v">${d.core_owned}<small> / ${d.core}</small></div><div class="l">cœur possédé (≥ ${index?.core_threshold_pct ?? 30} %)</div>
+        <div class="v">${d.core_owned}<small> / ${d.core}</small></div><div class="l">cœur possédé (${index?.core_size ?? 30} sorts les plus joués)</div>
         <div class="s">${d.owned} / ${d.recommended} sorts conseillés${d.core_in_decks ? ` · ${d.core_in_decks} dans tes decks` : ""}</div></div>
       <div class="tile" style="--tone:${TONE_VAR[costTone]}" title="${esc(TIPS.total_cost_eur)}">
         <div class="v ${costTone}">${eur0(d.total_cost_eur)}</div><div class="l">à acheter (sorts du cœur${d.have_commander ? "" : " + commandant"})</div>
@@ -808,11 +831,12 @@ async function showDeck(slug) {
 const buyStore = () => JSON.parse(localStorage.getItem("moxi.buy") || "{}");
 const cmUrl = name => `https://www.cardmarket.com/fr/Magic/Products/Search?searchString=${encodeURIComponent(name.split(" // ")[0])}`;
 function buyItems(d) {
-  const thr = index?.core_threshold_pct ?? 30;
+  const thr = index?.core_threshold_pct ?? 30;   // terrains « du cœur » : joués dans ≥ 30 % des decks
   const items = [];
   if (!d.have_commander) items.push({ key: d.name, name: d.name, price: d.commander_price_eur, id: d.scryfall_id, grp: "cmd", core: true });
   d.cards.filter(c => !c.owned && c.name !== d.name).sort((a, b) => b.usage_pct - a.usage_pct).forEach(c => {
-    const core = c.usage_pct >= thr;
+    // cœur = drapeau calculé par moxi.py (les N sorts les plus joués) ; ancien format : seuil de 30 %
+    const core = c.land ? c.usage_pct >= thr : (c.core ?? c.usage_pct >= thr);
     items.push({ key: c.name, name: c.name, price: c.price_eur, id: c.scryfall_id, usage: c.usage_pct, gc: c.game_changer,
                  grp: core ? (c.land ? "land" : "core") : "other", core: core && !c.land });
   });
@@ -845,12 +869,12 @@ function closeBuy() {
 }
 function renderBuy(d) {
   const dr = document.getElementById("drawer"), sel = buySelection(d), items = buyItems(d);
-  const GROUPS = [["cmd", "Commandant"], ["core", `Sorts du cœur (≥ ${index?.core_threshold_pct ?? 30} %)`],
-                  ["land", "Terrains du cœur (hors note)"], ["other", "Autres cartes conseillées"]];
+  const GROUPS = [["cmd", "Commandant"], ["core", `Sorts du cœur (${index?.core_size ?? 30} plus joués)`],
+                  ["land", `Terrains joués à ≥ ${index?.core_threshold_pct ?? 30} % (hors note)`], ["other", "Autres cartes conseillées"]];
   const line = i => `<label class="item ${sel.has(i.key) ? "" : "off"}">
       <input type="checkbox" data-buy="${esc(i.key)}" ${sel.has(i.key) ? "checked" : ""}>
       <span><span class="cname" data-img="${esc(i.id)}">${esc(i.name)}</span>${i.gc ? '<span class="gc">GC</span>' : ""}
-        ${i.usage != null ? `<span class="u"> · ${i.usage} %</span>` : ""}</span>
+        ${i.usage != null ? `<span class="u"> · ${num(i.usage)} %</span>` : ""}</span>
       <span class="pr">${i.price == null ? '<span class="u">sans prix</span>' : eur(i.price)}</span>
       <a href="${cmUrl(i.name)}" target="_blank" rel="noopener" title="Chercher sur Cardmarket">CM ↗</a></label>`;
   const t = buySum(d, sel);
@@ -924,13 +948,13 @@ function renderCards(d) {
       <td style="width:22px" class="${c.owned ? "own" : "miss"}" title="${!c.owned ? "manquante" : c.qty_free === 0 ? "possédée mais déjà dans un deck" : "possédée et libre"}">${!c.owned ? "○" : c.qty_free === 0 ? "◐" : "●"}</td>
       <td style="white-space:normal"><span class="cname" data-img="${esc(c.scryfall_id)}">${esc(c.owned_as || c.name)}</span>${c.qty_owned > 1 ? ` <span class="tag">×${c.qty_owned}</span>` : ""}${c.game_changer ? '<span class="gc" title="Game Changer : carte qui fait monter le bracket">GC</span>' : ""}${deckInfo(c)}</td>
       <td style="width:160px"><div class="meter"><div style="width:${c.usage_pct}%;background:${c.owned ? "var(--ok)" : "var(--miss)"}"></div></div></td>
-      <td class="num" title="${fmt(c.decks_with_card)} / ${fmt(c.decks_possible)} decks"><b>${c.usage_pct} %</b></td>
+      <td class="num" title="${fmt(c.decks_with_card)} / ${fmt(c.decks_possible)} decks"><b>${num(c.usage_pct)} %</b></td>
       <td class="num" style="color:${c.owned ? "var(--muted)" : "var(--text)"}" title="prix Cardmarket">${c.price_eur == null ? "" : eur(c.price_eur)}</td>
-      <td class="num" style="color:var(--muted)" title="synergie">${c.synergy_pct == null ? "" : (c.synergy_pct > 0 ? "+" : "") + c.synergy_pct + " %"}</td>
+      <td class="num" style="color:var(--muted)" title="synergie">${c.synergy_pct == null ? "" : (c.synergy_pct > 0 ? "+" : "") + num(c.synergy_pct) + " %"}</td>
     </tr>`;
-  const tile = c => `<div class="gcard ${c.owned ? "" : "missing"}" title="${esc(c.name)} · ${c.usage_pct} % des decks${c.price_eur != null ? " · " + eur(c.price_eur) : ""}">
-      <img loading="lazy" src="${img(c.scryfall_id)}" alt="${esc(c.name)}">
-      <span class="badge">${c.usage_pct} %</span>
+  const tile = c => `<div class="gcard ${c.owned ? "" : "missing"}" title="${esc(c.name)} · ${num(c.usage_pct)} % des decks${c.price_eur != null ? " · " + eur(c.price_eur) : ""}">
+      <img loading="lazy" src="${img(c.scryfall_id)}" alt="${esc(c.name)}"><span class="gname">${esc(c.owned_as || c.name)}</span>
+      <span class="badge">${num(c.usage_pct)} %</span>
       ${c.owned ? `<span class="have ${c.qty_free === 0 ? "taken" : ""}">${c.qty_free === 0 ? "▣ pris" : "✓"}</span>`
                 : (c.price_eur != null ? `<span class="price">${eur(c.price_eur)}</span>` : "")}
       ${c.game_changer ? '<span class="gc" style="position:absolute;left:0;bottom:6px">GC</span>' : ""}</div>`;
@@ -960,7 +984,7 @@ document.addEventListener("scroll", hidePreview, { passive: true });
 function bindPreview() {
   document.querySelectorAll(".cname[data-img]").forEach(el => {
     if (!el.dataset.img) return;
-    el.onmouseenter = () => { prev.src = img(el.dataset.img); prev.style.display = "block"; };
+    el.onmouseenter = () => { if (discreet) return; prev.src = img(el.dataset.img); prev.style.display = "block"; };
     el.onmouseleave = hidePreview;
     el.onmousemove = e => {
       const x = e.clientX + 260 > innerWidth ? e.clientX - 260 : e.clientX + 20;
@@ -977,6 +1001,22 @@ async function copy(lines, msg) {
   await navigator.clipboard.writeText(lines.join("\n"));
   toast(`${msg} (${lines.length})`);
 }
+
+/* ---------- mode discret ---------- */
+const TITLE = document.title, DISCREET_TITLE = "Rapport — tableau de bord";
+function setDiscreet(on) {
+  discreet = on;
+  on ? localStorage.setItem("moxi.discreet", "1") : localStorage.removeItem("moxi.discreet");
+  document.body.classList.toggle("discreet", on);
+  document.title = on ? DISCREET_TITLE : TITLE;
+  document.querySelector("header.top h1 a").innerHTML = on ? "Rapport" : "Mo<span>x</span>i";
+  const b = document.getElementById("discbtn");
+  b.textContent = on ? "👁 Normal" : "👁 Discret";
+  hidePreview();
+  if (index) route();  // réaffiche la page avec ou sans les vraies images (filtres gardés : ils sont dans l'adresse)
+}
+document.getElementById("discbtn").onclick = () => setDiscreet(!discreet);
+setDiscreet(discreet);
 
 boot();
 </script>

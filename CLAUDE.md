@@ -52,7 +52,10 @@ le commandant peut s'acheter, les 99 doivent venir surtout de sa collection.
   **identiques** (testé : 0 différence), y compris la pénalité de fiabilité (log10(decks)/log10(1000),
   force 0.5) ajoutée car les commandants peu joués (souvent ceux de `--owned`) avaient des notes flatteuses. Calculée à l'affichage, pas stockée, car les poids sont des préférences.
 - Couverture = somme des % d'utilisation des **sorts** possédés / somme des sorts (pondérée).
-  Cœur = sorts à utilisation ≥ 30 % (`--core`). Coût = sorts du cœur manquants + commandant si non possédé.
+  Cœur = les 30 sorts les plus joués (`--core-size`, drapeau `core` par carte ; décision 2026-12-17 : le seuil
+  ≥ 30 % ne retenait que 8 sorts pour Garth One-Eye → coût 3 €). Coût = sorts du cœur manquants + commandant si non possédé.
+  Prix = impression papier la moins chère (`cache/cheapest.json`, bulk Scryfall default_cards, 7 jours ; prix le plus bas
+  ignoré s'il vaut < 1/4 du suivant). `rescore` hors ligne utilise ce fichier sans le retélécharger.
   Terrains exclus (décision 2026-12-15 : interchangeables, gonflaient couverture et coût) → résumés par
   `Pool.mana_base()` : terrains non basiques possédés/libres dans l'identité couleur (Scryfall
   `land`, `basic`, `produced`, `ci` dans le cache). Terrain détecté via Scryfall (repli : catégorie EDHREC).

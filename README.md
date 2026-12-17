@@ -30,6 +30,7 @@ python3 moxi.py serve            # → http://127.0.0.1:8765
 | `data/commanders/<slug>.json` | détail carte par carte d'un commandant |
 | `cache/edhrec/` | pages EDHREC brutes (valables 7 jours) |
 | `cache/scryfall.json` | prix et Game Changers par carte (valables 7 jours) |
+| `cache/cheapest.json` | prix de l'impression la moins chère de chaque carte (fichier groupé Scryfall, ~56 Mo téléchargés une fois par semaine par `collect`, `deck` ou `rescore --prices`) |
 
 `data/` et `cache/` sont régénérables : on peut les supprimer sans risque (pas `tags.json`).
 
@@ -44,7 +45,8 @@ Options globales (à placer **avant** la commande) :
 | `--deck FICHIER` | ajouter un deck monté hors du dossier (répétable) |
 | `--max-age JOURS` | durée des caches (défaut 7) |
 | `--refresh` | retélécharger EDHREC même si le cache est valide |
-| `--core 0.30` | seuil d'utilisation qui définit le « cœur » d'un deck (défaut 30 %) |
+| `--core-size 30` | taille du « cœur » d'un deck : les N sorts les plus joués avec le commandant (défaut 30) |
+| `--core 0.30` | seuil d'utilisation des « terrains du cœur » (information, hors note ; défaut 30 %) |
 
 ### `collect` — télécharger et enregistrer
 
@@ -170,6 +172,11 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 - Affichage par 100 lignes (« Afficher 100 de plus », « Tout afficher »).
 - Survol d'un nom : image de la carte. Clic : page du commandant.
 
+**Mode discret** (bouton « 👁 Discret » en haut à droite, ou touche `D`) : les images (miniatures,
+illustrations, cartes) sont remplacées par des cases grises de même taille, donc la mise en page ne bouge pas ;
+pas d'aperçu au survol ; lettres W U B R G à la place des symboles de mana ; mêmes couleurs que le mode normal ;
+onglet renommé « Rapport — tableau de bord ». Gardé au rechargement.
+
 **Page d'un commandant**
 - **Bandeau** avec l'illustration, la carte, le rang EDHREC, le salt, la possession, le deck monté, les thèmes,
   les boutons d'étiquettes (★ favori, à tester, monté, rejeté) et les actions (copier mes cartes,
@@ -195,8 +202,8 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 | **% d'utilisation** (`usage_pct`) | part des decks de ce commandant qui jouent la carte (`decks_with_card / decks_possible`) |
 | **Couverture** (`coverage_pct`) | part des **sorts** conseillés que je possède, **pondérée par leur % d'utilisation** : avoir Sol Ring (90 %) compte bien plus qu'une carte à 5 %. Les terrains sont exclus (interchangeables) ; `coverage_all_pct` = ancienne valeur, terrains compris |
 | **Couverture libre** (`coverage_free_pct`) | idem, en ne comptant que les cartes dont il reste un exemplaire hors des decks montés |
-| **Cœur** (`core`, `core_owned`) | sorts joués dans ≥ 30 % des decks : combien j'en ai / combien il y en a |
-| **Coût** (`total_cost_eur`) | prix des **sorts** du cœur manquants + prix du commandant si je ne l'ai pas. Les cartes sans prix sont comptées à 0 (`missing_core_unpriced`). Les terrains du cœur manquants sont à part (`missing_core_lands_cost_eur`, hors note) |
+| **Cœur** (`core`, `core_owned`) | les **30 sorts les plus joués** avec ce commandant (`--core-size`) : combien j'en ai / combien il y en a. Avant : « joués dans ≥ 30 % des decks », qui ne retenait que 8 sorts pour les commandants aux listes éparpillées (Garth One-Eye : coût de 3 € au lieu de ~180 €) |
+| **Coût** (`total_cost_eur`) | prix (**impression la moins chère**) des **sorts** du cœur manquants + prix du commandant si je ne l'ai pas. Les cartes sans prix sont comptées à 0 (`missing_core_unpriced`). Les terrains joués dans ≥ 30 % des decks et manquants sont à part (`missing_core_lands_cost_eur`, hors note) |
 | **Terrains** (`lands_free`, `lands_fixing_free`) | base de mana : mes terrains non basiques **libres** jouables dans les couleurs du commandant (identité couleur incluse, produit au moins une de ses couleurs), **conseillés ou non** ; entre parenthèses ceux qui produisent ≥ 2 de ses couleurs. Aussi : `lands_owned`, `lands_recommended`, `lands_recommended_owned` |
 | **Bracket** | bracket médian des decks EDHREC : 1–2 casual, 3 optimisé, 4 fort, 5 cEDH |
 | **Salt** | score EDHREC de « à quel point ça énerve la table », de 0 à 4 |
@@ -207,7 +214,9 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 À savoir :
 - Les commandants très populaires ont des listes génériques et longues (250–300 cartes) :
   une couverture de 20–25 % y est normale. Les bons candidats sont ceux qui dépassent 40 %.
-- Les prix sont ceux de l'impression référencée par EDHREC, pas forcément la moins chère.
+- Les prix sont ceux de **l'impression papier la moins chère** (prix Cardmarket de Scryfall), hors éditions de
+  collection, jetons et cartes numériques. Si le prix le plus bas vaut moins du quart du suivant, il est jugé
+  aberrant et ignoré (ex. Wheel of Fortune « Summer Magic » à 0,02 €).
 - Les terrains de base sont ignorés partout ; les autres terrains ne comptent que dans « Terrains ».
 - Le premier `rescore` / `collect` après une mise à jour peut compléter le cache Scryfall (quelques minutes, une fois).
 
@@ -218,7 +227,7 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 {
   "generated": "2026-12-15T14:25:29Z",
   "collection": { "file": "whiteBox.csv", "cards": 2558, "decks": { "Jodah": 100 } },
-  "core_threshold_pct": 30,
+  "core_threshold_pct": 30, "core_size": 30,
   "source": "EDHREC + Scryfall (prix Cardmarket en €)",
   "commanders": [ {
     "rank": 85, "slug": "ragost-deft-gastronaut", "name": "Ragost, Deft Gastronaut",
@@ -240,7 +249,7 @@ dans l'app (`POST /api/tags` → `tags.json`) ; avec un autre serveur, elles res
 ```json
 { "name": "Sol Ring", "category": "Mana Artifacts",
   "usage_pct": 88.8, "decks_with_card": 18130, "decks_possible": 20422, "synergy_pct": 4.4,
-  "scryfall_id": "…", "price_eur": 1.2, "price_usd": 1.5, "game_changer": false,
+  "scryfall_id": "…", "price_eur": 0.73, "price_usd": 1.5, "game_changer": false, "core": true,
   "owned": true, "qty_owned": 3, "qty_free": 2, "owned_as": "Sol Ring",
   "in_decks": [ { "deck": "Jodah", "qty": 1 } ] }
 ```
